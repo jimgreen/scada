@@ -2511,18 +2511,27 @@ class DeviceStore:
         except Exception:
             LOG.debug("failed to emit scdfe_d file log (%s): %s", role, message, exc_info=True)
 
-    def list_log_files(self, *, record="runtime"):
-        """枚举当前设备库同级 logs 目录下的全部 scdfe_d 日志文件。"""
+    def list_log_files(self, *, record="runtime", name=None):
+        """枚举当前设备库同级 logs 目录下的全部 scdfe_d 日志文件（含年/月分组字段并支持按名字过滤）。"""
         if record not in ("runtime", "packet"):
             raise ApiError(400, "记录类型无效")
         root = Path(self.log_dir).resolve()
         if not root.is_dir():
             return []
         pattern = LOG_PATTERNS["d"]
+        needle = (name or "").strip().lower()
         items = []
         for entry, relative_name in log_entries(root, "scdfe_d-"):
             match = pattern.fullmatch(entry.name)
             if match is None:
+                continue
+            proc = match.group("process")
+            hour_str = match.group("hour")
+            if needle and (
+                needle not in relative_name.lower()
+                and needle not in proc.lower()
+                and needle not in hour_str.lower()
+            ):
                 continue
             try:
                 stat = entry.stat(follow_symlinks=False)
@@ -2531,13 +2540,16 @@ class DeviceStore:
             items.append(
                 dict(
                     name=relative_name,
-                    process=match.group("process"),
-                    hour=match.group("hour"),
+                    basename=entry.name,
+                    process=proc,
+                    hour=hour_str,
+                    year=hour_str[:4] if len(hour_str) >= 6 else "",
+                    month=hour_str[4:6] if len(hour_str) >= 6 else "",
                     size=stat.st_size,
                     modified_at=int(stat.st_mtime * 1000),
                 )
             )
-        items.sort(key=lambda item: (item["modified_at"], item["name"]), reverse=True)
+        items.sort(key=lambda item: (item["hour"], item["name"]), reverse=True)
         return items
 
     def read_logs(self, query):

@@ -328,7 +328,25 @@
 <button id="log-refresh" class="primary">刷新</button>
 </div>
 </div>
-<div class="table-wrap logs-table-wrap" id="logs-file-wrap"><table class="logs-table"><thead><tr><th>时间</th><th>级别</th><th>进程</th><th>日志内容</th></tr></thead><tbody id="log-rows"></tbody></table></div>
+<div class="dk-logs-split" id="logs-file-wrap">
+  <aside class="dk-log-files-panel" id="dk-log-files-panel" aria-label="日志文件年-月目录树">
+    <div class="dk-log-panel-head">
+      <span>日志文件</span>
+      <div class="dk-log-head-tools">
+        <small id="dk-log-file-count">0</small>
+        <button type="button" class="ui-ico-btn xs" id="dk-log-tree-toggle" title="展开/收起全部目录" aria-label="展开或收起全部目录">
+          <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="dk-log-filter-bar">
+      <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="dk-log-file-filter" type="search" placeholder="按文件名过滤…" aria-label="按日志文件名过滤">
+    </div>
+    <div class="dk-log-file-tree" id="dk-log-file-tree"></div>
+  </aside>
+  <div class="table-wrap logs-table-wrap"><table class="logs-table"><thead><tr><th>时间</th><th>级别</th><th>进程</th><th>日志内容</th></tr></thead><tbody id="log-rows"></tbody></table></div>
+</div>
 <div class="table-wrap" id="logs-history-wrap" hidden><table><thead id="logs-history-head"></thead><tbody id="logs-history-rows"></tbody></table></div>
 <div class="pager" id="logs-file-pager"><span id="log-summary"></span><div class="actions"><button id="log-more" hidden>加载更早日志</button></div></div>
 </section>

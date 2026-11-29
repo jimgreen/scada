@@ -1589,13 +1589,154 @@
     }
   }
 
+  let dkLogFilesCache = [];
+  const dkLogOpenYears = new Set();
+  const dkLogOpenMonths = new Set();
+  let dkLogTreeInited = false;
+  let dkLogTreeSig = '';
+
+  function dkExtractYearMonth(f) {
+    const h = String(f.hour || '');
+    if (/^\d{6}/.test(h)) return { year: h.slice(0, 4), month: h.slice(4, 6) };
+    if (f.year && f.month) return { year: String(f.year), month: String(f.month).padStart(2, '0') };
+    const m = String(f.name || '').match(/(20\d{2})[\/_-]?(\d{2})/);
+    if (m) return { year: m[1], month: m[2] };
+    return { year: '未知', month: '00' };
+  }
+
+  function renderDkLogFileTree(force = false) {
+    const container = $('#dk-log-file-tree');
+    if (!container) return;
+    const filterText = ($('#dk-log-file-filter')?.value || '').trim().toLowerCase();
+    const matched = filterText
+      ? dkLogFilesCache.filter(f =>
+          String(f.name || '').toLowerCase().includes(filterText)
+          || String(f.basename || '').toLowerCase().includes(filterText)
+          || String(f.process || '').toLowerCase().includes(filterText)
+          || String(f.hour || '').toLowerCase().includes(filterText))
+      : dkLogFilesCache;
+    if ($('#dk-log-file-count')) {
+      $('#dk-log-file-count').textContent = filterText ? `${matched.length} / ${dkLogFilesCache.length}` : String(dkLogFilesCache.length);
+    }
+
+    const current = $('#log-file')?.value || '';
+    const yearMap = new Map();
+    matched.forEach(f => {
+      const { year, month } = dkExtractYearMonth(f);
+      if (!yearMap.has(year)) yearMap.set(year, new Map());
+      const mMap = yearMap.get(year);
+      if (!mMap.has(month)) mMap.set(month, []);
+      mMap.get(month).push(f);
+    });
+    const years = [...yearMap.keys()].sort((a, b) => b.localeCompare(a));
+    if (!dkLogTreeInited && years.length) {
+      dkLogOpenYears.add(years[0]);
+      const months = [...yearMap.get(years[0]).keys()].sort((a, b) => b.localeCompare(a));
+      if (months.length) dkLogOpenMonths.add(`${years[0]}-${months[0]}`);
+      dkLogTreeInited = true;
+    }
+    if (current) {
+      const sel = dkLogFilesCache.find(f => f.name === current);
+      if (sel) {
+        const { year, month } = dkExtractYearMonth(sel);
+        dkLogOpenYears.add(year);
+        dkLogOpenMonths.add(`${year}-${month}`);
+      }
+    }
+
+    const sig = `${current}|${filterText}|${matched.length}|${matched[0]?.name || ''}|${[...dkLogOpenYears].sort().join(',')}|${[...dkLogOpenMonths].sort().join(',')}`;
+    if (!force && sig === dkLogTreeSig) return;
+    dkLogTreeSig = sig;
+
+    const prevScroll = container.scrollTop;
+    const chevSvg = '<svg class="dk-log-tree-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+    const folderSvg = '<svg class="dk-log-tree-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+    const allBtn = `<button type="button" class="dk-log-file-btn ${!current ? 'selected' : ''}" data-dk-log-file=""><strong>全部最新日志</strong><small>合并检索全部文件 (${dkLogFilesCache.length})</small></button>`;
+    if (!years.length) {
+      container.innerHTML = allBtn + `<div class="muted" style="padding:10px 8px;font-size:12px;">${filterText ? '无匹配日志文件' : '暂无日志文件'}</div>`;
+    } else {
+      container.innerHTML = allBtn + years.map(y => {
+        const mMap = yearMap.get(y);
+        const months = [...mMap.keys()].sort((a, b) => b.localeCompare(a));
+        const yCnt = months.reduce((acc, m) => acc + mMap.get(m).length, 0);
+        const yOpen = Boolean(filterText) || dkLogOpenYears.has(y);
+        const monthsHtml = months.map(m => {
+          const ymKey = `${y}-${m}`;
+          const mFiles = mMap.get(m);
+          const mOpen = Boolean(filterText) || dkLogOpenMonths.has(ymKey);
+          const filesHtml = mFiles.map(f => {
+            const hStr = String(f.hour || '');
+            const dayHour = hStr.length >= 11 ? `${hStr.slice(4, 6)}-${hStr.slice(6, 8)} ${hStr.slice(9, 11)}:00` : hStr;
+            return `<button type="button" class="dk-log-file-btn ${current === f.name ? 'selected' : ''}" data-dk-log-file="${html(f.name)}" title="${html(f.name)}">`
+              + `<strong>${html(f.process)}</strong>`
+              + `<small>${html(dayHour)} · ${Math.max(1, Math.round(f.size / 1024))} KB</small></button>`;
+          }).join('');
+          return `<div class="dk-log-tree-group">`
+            + `<button type="button" class="dk-log-tree-dir is-month" data-dk-tree-month="${html(ymKey)}" aria-expanded="${mOpen ? 'true' : 'false'}">`
+            + `${chevSvg}${folderSvg}<span>${html(m === '00' ? '未分组' : Number(m) + '月')}</span><span class="dk-log-tree-cnt">${mFiles.length}</span></button>`
+            + `<div class="dk-log-tree-files" ${mOpen ? '' : 'hidden'}>${filesHtml}</div></div>`;
+        }).join('');
+        return `<div class="dk-log-tree-group">`
+          + `<button type="button" class="dk-log-tree-dir is-year" data-dk-tree-year="${html(y)}" aria-expanded="${yOpen ? 'true' : 'false'}">`
+          + `${chevSvg}${folderSvg}<span>${html(y === '未知' ? y : y + '年')}</span><span class="dk-log-tree-cnt">${yCnt}</span></button>`
+          + `<div class="dk-log-tree-children" ${yOpen ? '' : 'hidden'}>${monthsHtml}</div></div>`;
+      }).join('');
+    }
+    container.scrollTop = prevScroll;
+
+    container.querySelectorAll('[data-dk-tree-year]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const y = btn.dataset.dkTreeYear;
+        if (dkLogOpenYears.has(y)) dkLogOpenYears.delete(y);
+        else dkLogOpenYears.add(y);
+        renderDkLogFileTree(true);
+      });
+    });
+    container.querySelectorAll('[data-dk-tree-month]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ym = btn.dataset.dkTreeMonth;
+        if (dkLogOpenMonths.has(ym)) dkLogOpenMonths.delete(ym);
+        else dkLogOpenMonths.add(ym);
+        renderDkLogFileTree(true);
+      });
+    });
+    container.querySelectorAll('[data-dk-log-file]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if ($('#log-file')) $('#log-file').value = btn.dataset.dkLogFile || '';
+        renderDkLogFileTree(true);
+        logCursor = null;
+        run(() => loadLogs({ append: false }))();
+      });
+    });
+  }
+
+  $('#dk-log-file-filter')?.addEventListener('input', () => renderDkLogFileTree(true));
+  $('#dk-log-tree-toggle')?.addEventListener('click', () => {
+    const allY = new Set(), allM = new Set();
+    dkLogFilesCache.forEach(f => {
+      const { year, month } = dkExtractYearMonth(f);
+      allY.add(year);
+      allM.add(`${year}-${month}`);
+    });
+    const allExpanded = allM.size > 0 && [...allM].every(k => dkLogOpenMonths.has(k));
+    dkLogOpenYears.clear();
+    dkLogOpenMonths.clear();
+    if (!allExpanded) {
+      allY.forEach(y => dkLogOpenYears.add(y));
+      allM.forEach(m => dkLogOpenMonths.add(m));
+    }
+    renderDkLogFileTree(true);
+  });
+
   async function loadLogFiles() {
     const data = await api('/api/logs/files');
     const files = data.items || [];
+    dkLogFilesCache = files;
     const current = $('#log-file').value;
     $('#log-file').innerHTML = option('', '全部小时文件 (' + files.length + ')')
       + files.map(f => option(f.name, f.process + ' · ' + f.hour + ' (' + Math.max(1, Math.round(f.size / 1024)) + ' KB)')).join('');
     if (files.some(f => f.name === current)) $('#log-file').value = current;
+    renderDkLogFileTree(false);
   }
 
   function renderLogRows() {

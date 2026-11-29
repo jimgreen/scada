@@ -335,7 +335,13 @@ class Handler(BaseScadaHandlerMixin, RequestBodyMixin, BaseHTTPRequestHandler):
             return self._json(200, store.control_history())
         if parts == ["api", "logs", "files"] and method == "GET":
             return self._json(
-                200, dict(items=store.list_log_files(record=query.get("record", "runtime")))
+                200,
+                dict(
+                    items=store.list_log_files(
+                        record=query.get("record", "runtime"),
+                        name=query.get("name") or query.get("q"),
+                    )
+                ),
             )
         if parts == ["api", "logs", "read"] and method == "GET":
             return self._json(200, store.read_logs(query))

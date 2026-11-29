@@ -2888,17 +2888,165 @@
     }
   });
 
-  // ==================== 5. 运行日志 ====================
+  // ==================== 5. 运行日志（年 → 月两级目录树 + 文件名过滤） ====================
   let logReqSeq = 0;
   let lastLogProcSig = "";
   let lastLogStreamSig = "";
+  let lastLogFiles = [];
+  let lastLogFilesTotal = 0;
+  let lastLogTreeSig = "";
+  const logTreeOpenYears = new Set();
+  const logTreeOpenMonths = new Set();
+  let logTreeInitializedRecord = "";
+
+  function extractLogYearMonth(f) {
+    const h = String(f.hour || "");
+    if (/^\d{6}/.test(h)) {
+      return { year: h.slice(0, 4), month: h.slice(4, 6) };
+    }
+    if (f.year && f.month) {
+      return { year: String(f.year), month: String(f.month).padStart(2, "0") };
+    }
+    const m = String(f.filename || "").match(/(20\d{2})[\/_-]?(\d{2})/);
+    if (m) return { year: m[1], month: m[2] };
+    return { year: "未知", month: "00" };
+  }
+
+  function renderLogFileTree(force = false) {
+    const fileList = $("#log-file-list");
+    if (!fileList) return;
+    const filterText = ($("#log-file-filter")?.value || "").trim().toLowerCase();
+    const matched = filterText
+      ? lastLogFiles.filter((f) =>
+          String(f.filename || "").toLowerCase().includes(filterText)
+          || String(f.basename || "").toLowerCase().includes(filterText)
+          || String(f.process || "").toLowerCase().includes(filterText)
+          || String(f.hour || "").toLowerCase().includes(filterText),
+        )
+      : lastLogFiles;
+
+    $("#log-file-count").textContent = filterText
+      ? `${matched.length} / ${lastLogFilesTotal}`
+      : String(lastLogFilesTotal);
+
+    // 按 年（降序）→ 月（降序）组织两级目录结构
+    const yearMap = new Map();
+    matched.forEach((f) => {
+      const { year, month } = extractLogYearMonth(f);
+      if (!yearMap.has(year)) yearMap.set(year, new Map());
+      const mMap = yearMap.get(year);
+      if (!mMap.has(month)) mMap.set(month, []);
+      mMap.get(month).push(f);
+    });
+    const years = [...yearMap.keys()].sort((a, b) => b.localeCompare(a));
+
+    // 首次加载或切换日志大类时，默认展开最新年份与最新月份
+    if (logTreeInitializedRecord !== state.logRecord && years.length) {
+      logTreeOpenYears.clear();
+      logTreeOpenMonths.clear();
+      const latestY = years[0];
+      logTreeOpenYears.add(latestY);
+      const months = [...yearMap.get(latestY).keys()].sort((a, b) => b.localeCompare(a));
+      if (months.length) logTreeOpenMonths.add(`${latestY}-${months[0]}`);
+      logTreeInitializedRecord = state.logRecord;
+    }
+
+    // 确保当前选中文件所在的年-月目录保持展开
+    if (state.logFilename) {
+      const sel = lastLogFiles.find((f) => f.filename === state.logFilename);
+      if (sel) {
+        const { year, month } = extractLogYearMonth(sel);
+        logTreeOpenYears.add(year);
+        logTreeOpenMonths.add(`${year}-${month}`);
+      }
+    }
+
+    const sig = `${state.logRecord}|${state.logFilename}|${filterText}|${matched.length}|${matched[0]?.filename || ""}|${matched[matched.length - 1]?.filename || ""}|${[...logTreeOpenYears].sort().join(",")}|${[...logTreeOpenMonths].sort().join(",")}`;
+    if (!force && sig === lastLogTreeSig) return;
+    lastLogTreeSig = sig;
+
+    const prevScroll = fileList.scrollTop;
+    const chevSvg = '<svg class="log-tree-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+    const folderSvg = '<svg class="log-tree-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+
+    const allBtn = `<button type="button" class="log-file-btn ${!state.logFilename ? "selected" : ""}" data-file=""><strong>全部最新日志</strong><small>合并检索最近文件</small></button>`;
+    if (!years.length) {
+      fileList.innerHTML = allBtn + `<div class="empty-hint">${filterText ? tr("无匹配日志文件") : tr("暂无日志文件")}</div>`;
+    } else {
+      const treeHtml = years.map((y) => {
+        const mMap = yearMap.get(y);
+        const months = [...mMap.keys()].sort((a, b) => b.localeCompare(a));
+        const yCount = months.reduce((acc, m) => acc + mMap.get(m).length, 0);
+        const yOpen = Boolean(filterText) || logTreeOpenYears.has(y);
+        const monthsHtml = months.map((m) => {
+          const ymKey = `${y}-${m}`;
+          const mFiles = mMap.get(m);
+          const mOpen = Boolean(filterText) || logTreeOpenMonths.has(ymKey);
+          const filesHtml = mFiles.map((f) => {
+            const base = f.basename || String(f.filename || "").split("/").pop();
+            const hStr = String(f.hour || "");
+            const dayHour = hStr.length >= 11 ? `${hStr.slice(4, 6)}-${hStr.slice(6, 8)} ${hStr.slice(9, 11)}:00` : hStr;
+            return (
+              `<button type="button" class="log-file-btn ${state.logFilename === f.filename ? "selected" : ""}" data-file="${esc(f.filename)}" title="${esc(f.filename)}">` +
+              `<strong>${esc(f.process)}</strong>` +
+              `<small title="${esc(base)}">${esc(dayHour)} · ${(f.size / 1024).toFixed(1)} KB</small>` +
+              `</button>`
+            );
+          }).join("");
+          return (
+            `<div class="log-tree-group">` +
+            `<button type="button" class="log-tree-dir is-month" data-tree-month="${esc(ymKey)}" aria-expanded="${mOpen ? "true" : "false"}">` +
+            `${chevSvg}${folderSvg}<span>${esc(m === "00" ? "未分组" : `${Number(m)}月`)}</span><span class="log-tree-cnt">${mFiles.length}</span>` +
+            `</button>` +
+            `<div class="log-tree-files" ${mOpen ? "" : "hidden"}>${filesHtml}</div>` +
+            `</div>`
+          );
+        }).join("");
+        return (
+          `<div class="log-tree-group">` +
+          `<button type="button" class="log-tree-dir is-year" data-tree-year="${esc(y)}" aria-expanded="${yOpen ? "true" : "false"}">` +
+          `${chevSvg}${folderSvg}<span>${esc(y === "未知" ? y : `${y}年`)}</span><span class="log-tree-cnt">${yCount}</span>` +
+          `</button>` +
+          `<div class="log-tree-children" ${yOpen ? "" : "hidden"}>${monthsHtml}</div>` +
+          `</div>`
+        );
+      }).join("");
+      fileList.innerHTML = allBtn + treeHtml;
+    }
+
+    fileList.scrollTop = prevScroll;
+
+    fileList.querySelectorAll("[data-tree-year]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const y = btn.dataset.treeYear;
+        if (logTreeOpenYears.has(y)) logTreeOpenYears.delete(y);
+        else logTreeOpenYears.add(y);
+        renderLogFileTree(true);
+      });
+    });
+    fileList.querySelectorAll("[data-tree-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ym = btn.dataset.treeMonth;
+        if (logTreeOpenMonths.has(ym)) logTreeOpenMonths.delete(ym);
+        else logTreeOpenMonths.add(ym);
+        renderLogFileTree(true);
+      });
+    });
+    fileList.querySelectorAll(".log-file-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.logFilename = btn.dataset.file;
+        renderLogFileTree(true);
+        loadLogs().catch(() => {});
+      });
+    });
+  }
 
   async function loadLogs() {
     const seq = ++logReqSeq;
     const filesRes = await api(`/api/logs/files?record=${encodeURIComponent(state.logRecord)}`);
     if (seq !== logReqSeq) return;
-    const files = filesRes.items || [];
-    $("#log-file-count").textContent = String(filesRes.total || 0);
+    lastLogFiles = filesRes.items || [];
+    lastLogFilesTotal = Number(filesRes.total ?? lastLogFiles.length);
 
     const procSel = $("#log-process");
     const procList = filesRes.processes || [];
@@ -2911,20 +3059,7 @@
       lastLogProcSig = nextProcSig;
     }
 
-    const fileList = $("#log-file-list");
-    const allBtn = `<button type="button" class="log-file-btn ${!state.logFilename ? "selected" : ""}" data-file=""><strong>全部最新日志</strong><small>合并检索最近文件</small></button>`;
-    fileList.innerHTML = allBtn + files.slice(0, 60).map((f) =>
-      `<button type="button" class="log-file-btn ${state.logFilename === f.filename ? "selected" : ""}" data-file="${esc(f.filename)}">` +
-      `<strong title="${esc(f.filename)}">${esc(f.process)}</strong>` +
-      `<small>${esc(f.hour)} · ${(f.size / 1024).toFixed(1)} KB</small>` +
-      `</button>`
-    ).join("");
-    fileList.querySelectorAll(".log-file-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.logFilename = btn.dataset.file;
-        loadLogs().catch(() => {});
-      });
-    });
+    renderLogFileTree(false);
 
     const qs = new URLSearchParams({ record: state.logRecord, limit: "300" });
     if (state.logFilename) qs.set("filename", state.logFilename);
@@ -2954,11 +3089,32 @@
     }
   }
 
+  $("#log-file-filter")?.addEventListener("input", () => renderLogFileTree(true));
+  $("#log-tree-toggle-all")?.addEventListener("click", () => {
+    const allYears = new Set();
+    const allMonths = new Set();
+    lastLogFiles.forEach((f) => {
+      const { year, month } = extractLogYearMonth(f);
+      allYears.add(year);
+      allMonths.add(`${year}-${month}`);
+    });
+    const allExpanded = allMonths.size > 0 && [...allMonths].every((k) => logTreeOpenMonths.has(k));
+    logTreeOpenYears.clear();
+    logTreeOpenMonths.clear();
+    if (!allExpanded) {
+      allYears.forEach((y) => logTreeOpenYears.add(y));
+      allMonths.forEach((m) => logTreeOpenMonths.add(m));
+    }
+    renderLogFileTree(true);
+  });
+
   $$("#log-record-tabs .tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.logRecord = btn.dataset.logRecord;
       state.logFilename = "";
       lastLogStreamSig = "";
+      lastLogTreeSig = "";
+      logTreeInitializedRecord = "";
       $$("#log-record-tabs .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
       $("#log-direction").disabled = state.logRecord !== "packet";
       if (state.logRecord !== "packet") $("#log-direction").value = "";

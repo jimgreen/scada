@@ -416,7 +416,10 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                     offset=offset_val,
                 ))
             if path == "/api/logs/files":
-                return self._json(200, self.service.list_log_files(record=query.get("record", "runtime")))
+                return self._json(200, self.service.list_log_files(
+                    record=query.get("record", "runtime"),
+                    name=query.get("name") or query.get("q"),
+                ))
             if path == "/api/weather":
                 return self._json(200, self.service.get_weather_state())
             if path == "/api/logs/read":

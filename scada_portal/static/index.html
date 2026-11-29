@@ -1625,7 +1625,16 @@
             <aside class="log-files-panel">
               <div class="panel-head">
                 <span>日志文件</span>
-                <small id="log-file-count">0</small>
+                <div class="log-head-tools">
+                  <small id="log-file-count">0</small>
+                  <button type="button" class="ui-ico-btn xs" id="log-tree-toggle-all" title="展开/收起全部目录" aria-label="展开或收起全部目录">
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="log-file-filter-bar">
+                <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="log-file-filter" type="search" placeholder="按文件名过滤…" aria-label="按日志文件名过滤" />
               </div>
               <div class="log-file-list" id="log-file-list"></div>
             </aside>

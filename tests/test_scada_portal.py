@@ -359,6 +359,17 @@ class ScadaPortalTests(unittest.TestCase):
         self.assertEqual(status, 200)
         lfiles = json.loads(lf_body.decode("utf-8"))
         self.assertEqual(lfiles["total"], 1)
+        self.assertEqual(lfiles["items"][0]["year"], "2026")
+        self.assertEqual(lfiles["items"][0]["month"], "11")
+
+        # 按名字过滤日志文件（命中 / 未命中）
+        st_hit, _, hit_body = http_get(self.httpd.server_port, "/api/logs/files?record=runtime&name=main")
+        self.assertEqual(st_hit, 200)
+        hit_data = json.loads(hit_body.decode("utf-8"))
+        self.assertEqual(hit_data["matched"], 1)
+        st_miss, _, miss_body = http_get(self.httpd.server_port, "/api/logs/files?record=runtime&name=notexist")
+        self.assertEqual(st_miss, 200)
+        self.assertEqual(json.loads(miss_body.decode("utf-8"))["matched"], 0)
 
         status, _, lr_body = http_get(
             self.httpd.server_port,

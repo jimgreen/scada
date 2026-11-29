@@ -3047,54 +3047,75 @@ class PortalService:
         }
 
     # -------------------- 5. 运行日志与报文日志（支持 scdfe_c / scdfe_d 控调日志） --------------------
-    def list_log_files(self, *, record: str = "runtime") -> dict[str, Any]:
+    def list_log_files(self, *, record: str = "runtime", name: str | None = None) -> dict[str, Any]:
         rec_key = record if record in ("runtime", "packet", "control") else "runtime"
         now_mono = time.monotonic()
+        base_result: dict[str, Any] | None = None
         with self._cache_lock:
             cached = self._log_files_cache.get(rec_key)
             if cached is not None and (now_mono - cached[0]) < 3.0:
-                return cached[1]
-        if rec_key == "control":
-            root = self.d_log_dir
-            prefix = "scdfe_d-"
-            pat = LOG_PATTERNS["d"]
-        elif rec_key == "packet":
-            root = packet_log_directory(self.log_dir)
-            prefix = "scdfe_c-"
-            pat = LOG_PATTERN
-        else:
-            root = self.log_dir
-            prefix = "scdfe_c-"
-            pat = LOG_PATTERN
-        items: list[dict[str, Any]] = []
-        if root.is_dir():
-            for entry, rel in log_entries(root, prefix):
-                try:
-                    st = entry.stat(follow_symlinks=False)
-                except OSError:
-                    continue
-                m = pat.fullmatch(entry.name)
-                if not m:
-                    continue
-                items.append({
-                    "filename": rel,
-                    "process": m.group("process"),
-                    "hour": m.group("hour"),
-                    "size": st.st_size,
-                    "mtime": int(st.st_mtime * 1000),
-                })
-        items.sort(key=lambda x: (x["hour"], x["filename"]), reverse=True)
-        processes = sorted({x["process"] for x in items})
-        result = {
-            "record": rec_key,
-            "directory": str(root),
-            "processes": processes,
-            "items": items[:200],
-            "total": len(items),
+                base_result = cached[1]
+        if base_result is None:
+            if rec_key == "control":
+                root = self.d_log_dir
+                prefix = "scdfe_d-"
+                pat = LOG_PATTERNS["d"]
+            elif rec_key == "packet":
+                root = packet_log_directory(self.log_dir)
+                prefix = "scdfe_c-"
+                pat = LOG_PATTERN
+            else:
+                root = self.log_dir
+                prefix = "scdfe_c-"
+                pat = LOG_PATTERN
+            items: list[dict[str, Any]] = []
+            if root.is_dir():
+                for entry, rel in log_entries(root, prefix):
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    m = pat.fullmatch(entry.name)
+                    if not m:
+                        continue
+                    hour_str = m.group("hour")
+                    items.append({
+                        "filename": rel,
+                        "basename": entry.name,
+                        "process": m.group("process"),
+                        "hour": hour_str,
+                        "year": hour_str[:4] if len(hour_str) >= 6 else "",
+                        "month": hour_str[4:6] if len(hour_str) >= 6 else "",
+                        "size": st.st_size,
+                        "mtime": int(st.st_mtime * 1000),
+                    })
+            items.sort(key=lambda x: (x["hour"], x["filename"]), reverse=True)
+            processes = sorted({x["process"] for x in items})
+            base_result = {
+                "record": rec_key,
+                "directory": str(root),
+                "processes": processes,
+                "items": items[:1000],
+                "total": len(items),
+            }
+            with self._cache_lock:
+                self._log_files_cache[rec_key] = (time.monotonic(), base_result)
+
+        needle = (name or "").strip().lower()
+        if not needle:
+            return base_result
+        filtered = [
+            it for it in base_result["items"]
+            if needle in it["filename"].lower()
+            or needle in it["process"].lower()
+            or needle in it["hour"].lower()
+        ]
+        return {
+            **base_result,
+            "items": filtered,
+            "matched": len(filtered),
+            "name_filter": name.strip(),
         }
-        with self._cache_lock:
-            self._log_files_cache[rec_key] = (time.monotonic(), result)
-        return result
 
     def read_logs(
         self,
