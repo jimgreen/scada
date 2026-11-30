@@ -1074,19 +1074,26 @@ class PortalService:
 
             try:
                 with self._open_history(readonly=True) as conn:
-                    row_r = conn.execute(
-                        "SELECT MIN(bucket_ms), MAX(bucket_ms) FROM device_minute_rollup"
+                    # 拆分 MIN / MAX 为 ORDER BY ... LIMIT 1，强制 SQLite 走 B-Tree 索引首尾 O(log N) 定位，
+                    # 避免单条 SELECT MIN(col), MAX(col) 在大表上退化为全索引扫描。
+                    r_min = conn.execute(
+                        "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms ASC LIMIT 1"
                     ).fetchone()
-                    if row_r and row_r[0] is not None and row_r[1] is not None:
-                        min_ts_ms = int(row_r[0])
-                        max_ts_ms = int(row_r[1])
+                    r_max = conn.execute(
+                        "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms DESC LIMIT 1"
+                    ).fetchone()
+                    if r_min and r_max and r_min[0] is not None and r_max[0] is not None:
+                        min_ts_ms = int(r_min[0])
+                        max_ts_ms = int(r_max[0])
                         has_rollup = True
-                    # 同步参考日曲线原始采样最早时间（走 idx_daily_samples_ts 索引极快）
-                    row_d = conn.execute(
-                        "SELECT MIN(ts_ms), MAX(ts_ms) FROM device_daily_samples"
+                    d_min_row = conn.execute(
+                        "SELECT ts_ms FROM device_daily_samples ORDER BY ts_ms ASC LIMIT 1"
                     ).fetchone()
-                    if row_d and row_d[0] is not None and row_d[1] is not None:
-                        d_min, d_max = int(row_d[0]), int(row_d[1])
+                    d_max_row = conn.execute(
+                        "SELECT ts_ms FROM device_daily_samples ORDER BY ts_ms DESC LIMIT 1"
+                    ).fetchone()
+                    if d_min_row and d_max_row and d_min_row[0] is not None and d_max_row[0] is not None:
+                        d_min, d_max = int(d_min_row[0]), int(d_max_row[0])
                         min_ts_ms = d_min if min_ts_ms is None else min(min_ts_ms, d_min)
                         max_ts_ms = d_max if max_ts_ms is None else max(max_ts_ms, d_max)
 
