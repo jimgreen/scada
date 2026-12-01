@@ -392,10 +392,13 @@ def get_history_stats(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]
     except OSError:
         size_mb = 0.0
     rollup_cnt = 0
+    hourly_cnt = 0
     maint_cnt = 0
     audit_cnt = 0
     try:
-        rollup_cnt = int(conn.execute("SELECT COUNT(*) FROM device_minute_rollup").fetchone()[0])
+        # 优先统计轻量小时汇总行数，避免在 GB 级 device_minute_rollup 表上全扫 COUNT(*)
+        hourly_cnt = int(conn.execute("SELECT COUNT(*) FROM station_hourly_stats").fetchone()[0])
+        rollup_cnt = hourly_cnt
     except sqlite3.Error:
         pass
     try:

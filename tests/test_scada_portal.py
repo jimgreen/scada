@@ -868,7 +868,7 @@ class ScadaPortalTests(unittest.TestCase):
     def test_scene3d_analytics_and_comm_completeness(self):
         # 1. 新增页面路由与离线 Three.js 静态模块均可访问且符合零 importmap 相对导入
         for page_path, tokens in (
-            ("/scene3d", ("view-scene3d", "s3d-canvas-host", "portal-scene3d.js")),
+            ("/scene3d", ("view-scene3d", "s3d-canvas-host", "s3d-preset-tabs")),
             ("/analytics", ("view-analytics", "an-wind-scatter", "an-h2-svg-box", "an-multi-tree")),
         ):
             st, _, raw = http_get(self.httpd.server_port, page_path)

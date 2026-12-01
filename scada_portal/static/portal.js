@@ -2841,7 +2841,7 @@
             );
           }).join("")
         : '<tr><td colspan="9" class="empty-hint">暂无通信通道</td></tr>';
-    } else {
+    } else if (state.commTab === "points") {
       const qs = new URLSearchParams({
         kind: state.commPointKind || "yc",
         limit: String(state.commPointLimit),
@@ -6067,9 +6067,20 @@
     router: "交直流母线中枢",
   };
 
-  function ensureScene3DMounted() {
+  let s3dModulePromise = null;
+  async function ensureScene3DMounted() {
     const host = $("#s3d-canvas-host");
     if (!host) return;
+    if (!window.ScadaScene3D) {
+      if (!s3dModulePromise) {
+        s3dModulePromise = import("/static/portal-scene3d.js").catch((err) => {
+          s3dModulePromise = null;
+          console.error("加载 3D 站区引擎失败:", err);
+        });
+      }
+      await s3dModulePromise;
+      if (state.view !== "scene3d") return;
+    }
     if (!state.s3dCtrl && window.ScadaScene3D) {
       state.s3dCtrl = window.ScadaScene3D.create(host, {
         onSelectZone: (zoneKey) => {

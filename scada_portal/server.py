@@ -72,6 +72,8 @@ _MIME_TYPES = {
 
 
 class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     @property
     def service(self) -> PortalService:
         return self.server.service
@@ -106,13 +108,19 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             return self._json(404, {"error": "资源不存在"})
         ext = file_path.suffix.lower()
         ctype = _MIME_TYPES.get(ext, "application/octet-stream")
-        cache = "public, max-age=300" if ext in {".jpg", ".jpeg", ".png", ".webp", ".svg"} else "no-cache"
+        if "vendor" in file_path.parts and ext == ".js":
+            cache = "public, max-age=86400, immutable"
+        elif ext in {".jpg", ".jpeg", ".png", ".webp", ".svg", ".ico"}:
+            cache = "public, max-age=3600"
+        else:
+            cache = "no-cache"
         raw, gzipped, etag = load_static(file_path)
         headers = {"Cache-Control": cache, "ETag": etag}
         if self.headers.get("If-None-Match") == etag:
             self._send_bytes(304, ctype, b"", headers)
             return
-        if gzipped is not None and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
+        compressible = ext not in {".jpg", ".jpeg", ".png", ".webp", ".ico"}
+        if compressible and gzipped is not None and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
             headers["Content-Encoding"] = "gzip"
             headers["Vary"] = "Accept-Encoding"
             self._send_bytes(200, ctype, gzipped, headers)
@@ -230,10 +238,11 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         if q is None:
             return self._json(503, {"error": "实时订阅连接数已达上限"})
         try:
+            self.close_connection = True
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache, no-store")
-            self.send_header("Connection", "keep-alive")
+            self.send_header("Connection", "close")
             self.send_header("X-Accel-Buffering", "no")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()

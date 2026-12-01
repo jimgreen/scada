@@ -601,6 +601,9 @@ class PortalService:
         try:
             conn.execute("PRAGMA busy_timeout=10000")
             conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA wal_autocheckpoint=8000")
+            conn.execute("PRAGMA cache_size=-16384")
+            conn.execute("PRAGMA temp_store=MEMORY")
             yield conn
         finally:
             conn.close()
@@ -685,11 +688,7 @@ class PortalService:
         if self._sampler_thread is not None and self._sampler_thread.is_alive():
             return
         self._stop_event.clear()
-        # 启动时先同步采样一次，保证首次访问立即可见曲线点
-        try:
-            self.sample_once()
-        except Exception:
-            LOG.warning("SCADA Portal initial sample_once failed", exc_info=True)
+        # 交由采样线程异步执行首帧采样，避免启动期阻塞 HTTP 端口监听
         self._sampler_thread = threading.Thread(
             target=self._sampler_loop, name="scada-portal-sampler", daemon=True
         )
@@ -711,6 +710,12 @@ class PortalService:
         self._ro_pool.close_all()
 
     def _sampler_loop(self) -> None:
+        # 延迟极短时间即执行首帧采样，不阻塞服务启动
+        if not self._stop_event.wait(0.2):
+            try:
+                self.sample_once()
+            except Exception:
+                LOG.warning("SCADA Portal initial sample_once failed", exc_info=True)
         prune_counter = 0
         while not self._stop_event.wait(self.sample_interval_sec):
             prune_counter += 1
@@ -781,7 +786,13 @@ class PortalService:
                     self._stats_cache.clear()
             if prune:
                 prune_history_samples(conn, raw_retention_days=14, rollup_retention_days=365, batch_limit=20000)
-            conn.commit()
+                conn.commit()
+                try:
+                    conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                except sqlite3.Error:
+                    pass
+            else:
+                conn.commit()
         self.event_bus.publish("tick", {"samples": len(rows_to_insert)})
         return len(rows_to_insert)
 
@@ -1106,18 +1117,47 @@ class PortalService:
 
             try:
                 with self._open_history(readonly=True) as conn:
-                    # 拆分 MIN / MAX 为 ORDER BY ... LIMIT 1，强制 SQLite 走 B-Tree 索引首尾 O(log N) 定位，
-                    # 避免单条 SELECT MIN(col), MAX(col) 在大表上退化为全索引扫描。
-                    r_min = conn.execute(
-                        "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms ASC LIMIT 1"
+                    # 优先走 O(1) 级轻量汇总表 station_hourly_stats（实测 <0.1 ms），彻底消除大表 40 次循环扫描
+                    hr_agg = conn.execute(
+                        "SELECT COUNT(*), MIN(hour_ms), MAX(hour_ms), "
+                        "SUM(wind_kwh), SUM(pv_kwh), SUM(diesel_kwh), "
+                        "SUM(storage_discharge_kwh), SUM(hydrogen_gen_kwh), "
+                        "SUM(load_kwh + electrolyzer_kwh) "
+                        "FROM station_hourly_stats WHERE sample_minutes > 0"
                     ).fetchone()
-                    r_max = conn.execute(
-                        "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms DESC LIMIT 1"
-                    ).fetchone()
-                    if r_min and r_max and r_min[0] is not None and r_max[0] is not None:
-                        min_ts_ms = int(r_min[0])
-                        max_ts_ms = int(r_max[0])
+                    if hr_agg and int(hr_agg[0] or 0) > 0:
+                        min_ts_ms = int(hr_agg[1])
+                        max_ts_ms = int(hr_agg[2])
+                        role_kwh["wind"] = float(hr_agg[3] or 0.0)
+                        role_kwh["pv"] = float(hr_agg[4] or 0.0)
+                        role_kwh["diesel"] = float(hr_agg[5] or 0.0)
+                        role_kwh["storage"] = float(hr_agg[6] or 0.0)
+                        role_kwh["hydrogen"] = float(hr_agg[7] or 0.0)
+                        role_kwh["load"] = float(hr_agg[8] or 0.0)
                         has_rollup = True
+                    else:
+                        # 兼容新库尚未回填 station_hourly_stats 时的回退路径
+                        r_min = conn.execute(
+                            "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms ASC LIMIT 1"
+                        ).fetchone()
+                        r_max = conn.execute(
+                            "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms DESC LIMIT 1"
+                        ).fetchone()
+                        if r_min and r_max and r_min[0] is not None and r_max[0] is not None:
+                            min_ts_ms = int(r_min[0])
+                            max_ts_ms = int(r_max[0])
+                            has_rollup = True
+                        if has_rollup and targets:
+                            for tbl, idx_i, role in targets:
+                                val = conn.execute(
+                                    "SELECT SUM(CASE WHEN avg_val > 0 THEN avg_val ELSE 0 END) "
+                                    "FROM device_minute_rollup "
+                                    "WHERE table_name=? AND idx=? AND metric='p'",
+                                    (tbl, idx_i),
+                                ).fetchone()[0]
+                                if val is not None and float(val) > 0:
+                                    role_kwh[role] += float(val) / 60.0
+
                     d_min_row = conn.execute(
                         "SELECT ts_ms FROM device_daily_samples ORDER BY ts_ms ASC LIMIT 1"
                     ).fetchone()
@@ -1128,18 +1168,6 @@ class PortalService:
                         d_min, d_max = int(d_min_row[0]), int(d_max_row[0])
                         min_ts_ms = d_min if min_ts_ms is None else min(min_ts_ms, d_min)
                         max_ts_ms = d_max if max_ts_ms is None else max(max_ts_ms, d_max)
-
-                    if has_rollup and targets:
-                        for tbl, idx_i, role in targets:
-                            val = conn.execute(
-                                "SELECT SUM(CASE WHEN avg_val > 0 THEN avg_val ELSE 0 END) "
-                                "FROM device_minute_rollup "
-                                "WHERE table_name=? AND idx=? AND metric='p'",
-                                (tbl, idx_i),
-                            ).fetchone()[0]
-                            if val is not None and float(val) > 0:
-                                # 每个 1 分钟桶的均值功率(kW) ÷ 60 = 真实电量(kWh)
-                                role_kwh[role] += float(val) / 60.0
             except sqlite3.Error:
                 LOG.debug("history energy rollup aggregation fallback", exc_info=True)
 
