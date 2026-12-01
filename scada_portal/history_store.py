@@ -251,6 +251,34 @@ def ensure_extended_history_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE polar_weather_profile_v2 RENAME TO polar_weather_profile")
         conn.commit()
 
+    # 6. 全站小时级能源统计汇总表（永久保留，每小时 1 行，支撑毫秒级按日/按月/按年统计与曲线）
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS station_hourly_stats (
+            hour_ms INTEGER PRIMARY KEY,
+            wind_kwh REAL NOT NULL DEFAULT 0.0,
+            pv_kwh REAL NOT NULL DEFAULT 0.0,
+            diesel_kwh REAL NOT NULL DEFAULT 0.0,
+            storage_discharge_kwh REAL NOT NULL DEFAULT 0.0,
+            storage_charge_kwh REAL NOT NULL DEFAULT 0.0,
+            hydrogen_gen_kwh REAL NOT NULL DEFAULT 0.0,
+            electrolyzer_kwh REAL NOT NULL DEFAULT 0.0,
+            load_kwh REAL NOT NULL DEFAULT 0.0,
+            peak_load_kw REAL,
+            peak_gen_kw REAL,
+            avg_wind_kw REAL,
+            avg_pv_kw REAL,
+            avg_diesel_kw REAL,
+            avg_storage_kw REAL,
+            avg_load_kw REAL,
+            avg_storage_soc REAL,
+            avg_hydro_soc REAL,
+            sample_minutes INTEGER NOT NULL DEFAULT 0,
+            updated_ms INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+
 
 def upsert_minute_rollup(
     conn: sqlite3.Connection,
@@ -312,6 +340,49 @@ def prune_history_samples(
         "raw_deleted": max(0, int(cur_raw.rowcount or 0)),
         "rollup_deleted": max(0, int(cur_roll.rowcount or 0)),
     }
+
+
+def upsert_station_hourly_stats(
+    conn: sqlite3.Connection,
+    rows: list[tuple[Any, ...]],
+) -> None:
+    """批量写入或覆盖全站小时级能源统计记录。"""
+    if not rows:
+        return
+    conn.executemany(
+        """
+        INSERT INTO station_hourly_stats(
+            hour_ms, wind_kwh, pv_kwh, diesel_kwh,
+            storage_discharge_kwh, storage_charge_kwh,
+            hydrogen_gen_kwh, electrolyzer_kwh, load_kwh,
+            peak_load_kw, peak_gen_kw,
+            avg_wind_kw, avg_pv_kw, avg_diesel_kw, avg_storage_kw, avg_load_kw,
+            avg_storage_soc, avg_hydro_soc,
+            sample_minutes, updated_ms
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(hour_ms) DO UPDATE SET
+            wind_kwh = excluded.wind_kwh,
+            pv_kwh = excluded.pv_kwh,
+            diesel_kwh = excluded.diesel_kwh,
+            storage_discharge_kwh = excluded.storage_discharge_kwh,
+            storage_charge_kwh = excluded.storage_charge_kwh,
+            hydrogen_gen_kwh = excluded.hydrogen_gen_kwh,
+            electrolyzer_kwh = excluded.electrolyzer_kwh,
+            load_kwh = excluded.load_kwh,
+            peak_load_kw = excluded.peak_load_kw,
+            peak_gen_kw = excluded.peak_gen_kw,
+            avg_wind_kw = excluded.avg_wind_kw,
+            avg_pv_kw = excluded.avg_pv_kw,
+            avg_diesel_kw = excluded.avg_diesel_kw,
+            avg_storage_kw = excluded.avg_storage_kw,
+            avg_load_kw = excluded.avg_load_kw,
+            avg_storage_soc = excluded.avg_storage_soc,
+            avg_hydro_soc = excluded.avg_hydro_soc,
+            sample_minutes = excluded.sample_minutes,
+            updated_ms = excluded.updated_ms
+        """,
+        rows,
+    )
 
 
 def get_history_stats(conn: sqlite3.Connection, db_path: Path) -> dict[str, Any]:

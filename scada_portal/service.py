@@ -1,10 +1,13 @@
 """SCADA 门户数据聚合、SVG 潮流快照、24 小时日曲线采样与日志检索服务。"""
 from __future__ import annotations
 
+import calendar
 from collections import defaultdict
 from contextlib import closing, contextmanager
+import csv
 from datetime import datetime, timedelta, timezone
 import hashlib
+import io
 import json
 import logging
 import math
@@ -30,6 +33,7 @@ from scada_portal.history_store import (
     get_history_stats,
     prune_history_samples,
     upsert_minute_rollup,
+    upsert_station_hourly_stats,
 )
 from scada_portal.report import (
     POLAR_WEATHER_PRESETS,
@@ -421,7 +425,9 @@ class PortalService:
         self.sample_interval_sec = max(1.0, float(sample_interval_sec))
         self._stop_event = threading.Event()
         self._sampler_thread: threading.Thread | None = None
+        self._backfill_thread: threading.Thread | None = None
         self._history_lock = threading.Lock()
+        self._backfill_lock = threading.Lock()
         self._energy_accum_lock = threading.Lock()
         self._cache_lock = threading.Lock()
         self._alarm_lock = threading.Lock()
@@ -430,7 +436,11 @@ class PortalService:
         self._audit_lock = threading.Lock()
         self._audit_loggers: dict[str, ScdfeLogger] = {}
         self._cockpit_cache: dict[float, tuple[float, dict[str, Any]]] = {}
+        self._stats_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+        self._analytics_cache: dict[float, tuple[float, dict[str, Any]]] = {}
+        self._completeness_cache: dict[int, tuple[float, dict[str, Any]]] = {}
         self._last_sample_ts: float | None = None
+        self._last_hourly_sync_mono: float = 0.0
         # 运行期实时累计（用于微电网总览能量微增量）
         self._session_kwh: dict[str, float] = defaultdict(float)
         self._svg_topo_cache: tuple[tuple[int, int], dict[str, Any]] | None = None
@@ -684,11 +694,20 @@ class PortalService:
             target=self._sampler_loop, name="scada-portal-sampler", daemon=True
         )
         self._sampler_thread.start()
+        if self._backfill_thread is None or not self._backfill_thread.is_alive():
+            self._backfill_thread = threading.Thread(
+                target=self._backfill_station_hourly_loop,
+                name="scada-portal-hourly-backfill",
+                daemon=True,
+            )
+            self._backfill_thread.start()
 
     def close(self) -> None:
         self._stop_event.set()
         if self._sampler_thread is not None and self._sampler_thread.is_alive():
             self._sampler_thread.join(timeout=3.0)
+        if self._backfill_thread is not None and self._backfill_thread.is_alive():
+            self._backfill_thread.join(timeout=3.0)
         self._ro_pool.close_all()
 
     def _sampler_loop(self) -> None:
@@ -747,6 +766,19 @@ class PortalService:
                 rows_to_insert,
             )
             upsert_minute_rollup(conn, rows_to_insert)
+            now_mono = time.monotonic()
+            if (now_mono - self._last_hourly_sync_mono) >= 30.0:
+                curr_hr = (now_ms // 3_600_000) * 3_600_000
+                targets = self._classify_station_role_targets(devices)
+                if targets:
+                    hr_rows = self._compute_station_hourly_rows(
+                        conn, curr_hr - 3_600_000, curr_hr + 3_600_000, targets
+                    )
+                    if hr_rows:
+                        upsert_station_hourly_stats(conn, hr_rows)
+                self._last_hourly_sync_mono = now_mono
+                with self._cache_lock:
+                    self._stats_cache.clear()
             if prune:
                 prune_history_samples(conn, raw_retention_days=14, rollup_retention_days=365, batch_limit=20000)
             conn.commit()
@@ -4415,4 +4447,1128 @@ class PortalService:
         }
         with self._cache_lock:
             self._cockpit_cache[span_hours] = (time.monotonic(), result)
+        return result
+
+    # -------------------- 全站按日 / 按月 / 按年统计汇总与曲线引擎 --------------------
+    @staticmethod
+    def _classify_station_role_targets(devices: list[dict[str, Any]]) -> list[tuple[str, int, str, str]]:
+        """将全站设备映射为 (table_name, idx, metric, role)，与实时聚合保持严格一致。"""
+        targets: list[tuple[str, int, str, str]] = []
+        for dev in devices:
+            t = str(dev.get("table_name") or "")
+            idx = int(dev.get("idx") or 0)
+            name = str(dev.get("name") or "")
+            if t in {"ACGenerator", "DCGenerator"}:
+                if "风电" in name or "风力" in name:
+                    targets.append((t, idx, "p", "wind"))
+                elif "光伏" in name:
+                    targets.append((t, idx, "p", "pv"))
+                elif "柴油" in name:
+                    targets.append((t, idx, "p", "diesel"))
+                elif "储能" in name:
+                    targets.append((t, idx, "p", "storage"))
+                elif "燃料电池" in name or "氢" in name:
+                    targets.append((t, idx, "p", "hydrogen"))
+            elif t in {"ACLoad", "DCLoad"}:
+                role = "electrolyzer" if "制氢" in name else "load"
+                targets.append((t, idx, "p", role))
+            elif t in {"ACStorageGen", "DCStorageGen"}:
+                targets.append((t, idx, "soc", "storage_soc"))
+            elif t == "HydroStorage":
+                targets.append((t, idx, "soc", "hydro_soc"))
+        return targets
+
+    @staticmethod
+    def _compute_station_hourly_rows(
+        conn: sqlite3.Connection,
+        start_ms: int,
+        end_ms: int,
+        targets: list[tuple[str, int, str, str]],
+    ) -> list[tuple[Any, ...]]:
+        """在 [start_ms, end_ms) 内按聚簇主键扫描 device_minute_rollup 聚合为全站整点统计行。"""
+        if end_ms <= start_ms or not targets:
+            return []
+        # minute_ms -> role -> sum (功率类累加，SOC 类同时记录计数)
+        power_roles = ("wind", "pv", "diesel", "storage", "hydrogen", "electrolyzer", "load")
+        minute_pwr: dict[int, dict[str, float]] = {}
+        minute_soc: dict[int, dict[str, list[float]]] = {}
+
+        for tbl, idx_i, metric, role in targets:
+            rows = conn.execute(
+                "SELECT bucket_ms, avg_val FROM device_minute_rollup "
+                "WHERE table_name=? AND idx=? AND metric=? AND bucket_ms>=? AND bucket_ms<?",
+                (tbl, idx_i, metric, int(start_ms), int(end_ms)),
+            ).fetchall()
+            if not rows:
+                continue
+            if role in ("storage_soc", "hydro_soc"):
+                for b_ms, avg_v in rows:
+                    if avg_v is None:
+                        continue
+                    v = float(avg_v)
+                    if not math.isfinite(v):
+                        continue
+                    if 0.0 <= v <= 1.5:
+                        v *= 100.0
+                    slot = minute_soc.get(int(b_ms))
+                    if slot is None:
+                        slot = {}
+                        minute_soc[int(b_ms)] = slot
+                    acc = slot.get(role)
+                    if acc is None:
+                        slot[role] = [v, 1.0]
+                    else:
+                        acc[0] += v
+                        acc[1] += 1.0
+            else:
+                for b_ms, avg_v in rows:
+                    if avg_v is None:
+                        continue
+                    v = float(avg_v)
+                    if not math.isfinite(v):
+                        continue
+                    slot = minute_pwr.get(int(b_ms))
+                    if slot is None:
+                        slot = {}
+                        minute_pwr[int(b_ms)] = slot
+                    slot[role] = slot.get(role, 0.0) + v
+
+        all_minutes = sorted(set(minute_pwr.keys()) | set(minute_soc.keys()))
+        if not all_minutes:
+            return []
+
+        hours_map: dict[int, list[int]] = defaultdict(list)
+        for m_ms in all_minutes:
+            hours_map[(m_ms // 3_600_000) * 3_600_000].append(m_ms)
+
+        now_ms = int(time.time() * 1000)
+        out_rows: list[tuple[Any, ...]] = []
+        for hr_ms in sorted(hours_map.keys()):
+            mins = hours_map[hr_ms]
+            n = len(mins)
+            if n <= 0:
+                continue
+            wind_kwh = pv_kwh = diesel_kwh = 0.0
+            st_dis_kwh = st_chg_kwh = h2_gen_kwh = el_kwh = load_kwh = 0.0
+            sum_w = sum_pv = sum_d = sum_st = sum_ld = 0.0
+            peak_ld: float | None = None
+            peak_gen: float | None = None
+            st_soc_vals: list[float] = []
+            h2_soc_vals: list[float] = []
+
+            for m_ms in mins:
+                p = minute_pwr.get(m_ms) or {}
+                w = p.get("wind", 0.0)
+                pv = p.get("pv", 0.0)
+                d = p.get("diesel", 0.0)
+                st = p.get("storage", 0.0)
+                h2 = p.get("hydrogen", 0.0)
+                el = p.get("electrolyzer", 0.0)
+                ld = p.get("load", 0.0)
+
+                w_pos = max(0.0, w)
+                pv_pos = max(0.0, pv)
+                d_pos = max(0.0, d)
+                st_dis = max(0.0, st)
+                st_chg = max(0.0, -st)
+                h2_pos = max(0.0, h2)
+                el_pos = max(0.0, el)
+                ld_pos = max(0.0, ld)
+
+                wind_kwh += w_pos / 60.0
+                pv_kwh += pv_pos / 60.0
+                diesel_kwh += d_pos / 60.0
+                st_dis_kwh += st_dis / 60.0
+                st_chg_kwh += st_chg / 60.0
+                h2_gen_kwh += h2_pos / 60.0
+                el_kwh += el_pos / 60.0
+                load_kwh += ld_pos / 60.0
+
+                tot_ld = ld_pos + el_pos
+                tot_gen = w_pos + pv_pos + h2_pos + d_pos + st_dis
+                sum_w += w
+                sum_pv += pv
+                sum_d += d
+                sum_st += st
+                sum_ld += tot_ld
+                if peak_ld is None or tot_ld > peak_ld:
+                    peak_ld = tot_ld
+                if peak_gen is None or tot_gen > peak_gen:
+                    peak_gen = tot_gen
+
+                s = minute_soc.get(m_ms)
+                if s:
+                    if "storage_soc" in s and s["storage_soc"][1] > 0:
+                        st_soc_vals.append(s["storage_soc"][0] / s["storage_soc"][1])
+                    if "hydro_soc" in s and s["hydro_soc"][1] > 0:
+                        h2_soc_vals.append(s["hydro_soc"][0] / s["hydro_soc"][1])
+
+            out_rows.append((
+                int(hr_ms),
+                round(wind_kwh, 4),
+                round(pv_kwh, 4),
+                round(diesel_kwh, 4),
+                round(st_dis_kwh, 4),
+                round(st_chg_kwh, 4),
+                round(h2_gen_kwh, 4),
+                round(el_kwh, 4),
+                round(load_kwh, 4),
+                round(peak_ld, 2) if peak_ld is not None else None,
+                round(peak_gen, 2) if peak_gen is not None else None,
+                round(sum_w / n, 2),
+                round(sum_pv / n, 2),
+                round(sum_d / n, 2),
+                round(sum_st / n, 2),
+                round(sum_ld / n, 2),
+                round(sum(st_soc_vals) / len(st_soc_vals), 2) if st_soc_vals else None,
+                round(sum(h2_soc_vals) / len(h2_soc_vals), 2) if h2_soc_vals else None,
+                int(n),
+                now_ms,
+            ))
+        return out_rows
+
+    def _sync_station_hourly_range(
+        self,
+        start_ms: int,
+        end_ms: int,
+        *,
+        devices: list[dict[str, Any]] | None = None,
+    ) -> int:
+        """从只读连接计算 [start_ms, end_ms) 小时统计并短事务写入 station_hourly_stats。"""
+        if not self.history_db.is_file() or end_ms <= start_ms:
+            return 0
+        devs = devices if devices is not None else self._read_all_devices()
+        targets = self._classify_station_role_targets(devs)
+        if not targets:
+            return 0
+        aligned_s = (int(start_ms) // 3_600_000) * 3_600_000
+        aligned_e = ((int(end_ms) + 3_599_999) // 3_600_000) * 3_600_000
+        with self._open_history(readonly=True) as ro_conn:
+            hr_rows = self._compute_station_hourly_rows(ro_conn, aligned_s, aligned_e, targets)
+        if not hr_rows:
+            return 0
+        with self._history_lock, self._open_history() as rw_conn:
+            upsert_station_hourly_stats(rw_conn, hr_rows)
+            rw_conn.commit()
+        with self._cache_lock:
+            self._stats_cache.clear()
+        return len(hr_rows)
+
+    def _backfill_station_hourly_loop(self) -> None:
+        """后台静默按单日分片回填历史分钟汇总至 station_hourly_stats，不阻塞启动也不长锁库。"""
+        if self._stop_event.wait(1.5):
+            return
+        if not self.history_db.is_file():
+            return
+        try:
+            with self._open_history(readonly=True) as conn:
+                r_min = conn.execute(
+                    "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms ASC LIMIT 1"
+                ).fetchone()
+                r_max = conn.execute(
+                    "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms DESC LIMIT 1"
+                ).fetchone()
+            if not r_min or not r_max or r_min[0] is None or r_max[0] is None:
+                return
+            min_hr = (int(r_min[0]) // 3_600_000) * 3_600_000
+            max_hr = (int(r_max[0]) // 3_600_000) * 3_600_000 + 3_600_000
+            devices = self._read_all_devices()
+            day_ms = 86_400_000
+            cursor_end = max_hr
+            while cursor_end > min_hr and not self._stop_event.is_set():
+                cursor_start = max(min_hr, cursor_end - day_ms)
+                with self._backfill_lock:
+                    with self._open_history(readonly=True) as conn:
+                        existing = conn.execute(
+                            "SELECT COUNT(*) FROM station_hourly_stats WHERE hour_ms>=? AND hour_ms<?",
+                            (cursor_start, cursor_end),
+                        ).fetchone()[0]
+                    # 仅对尚无记录或包含当前最新小时的分片执行补算
+                    if existing == 0 or cursor_end >= max_hr:
+                        self._sync_station_hourly_range(cursor_start, cursor_end, devices=devices)
+                cursor_end = cursor_start
+                self._stop_event.wait(0.08)
+        except Exception:
+            LOG.warning("station_hourly_stats background backfill error", exc_info=True)
+
+    @staticmethod
+    def _parse_statistics_window(period: str, date_str: str | None) -> tuple[str, str, str, int, int, list[tuple[str, str, str]]]:
+        """解析按日/按月/按年查询窗口，返回 (period, anchor, label, start_ms, end_ms, bucket_specs)。"""
+        p = str(period or "day").strip().lower()
+        if p not in {"day", "month", "year"}:
+            raise ValueError("统计周期 period 仅支持 day / month / year")
+
+        local_now = datetime.now().astimezone()
+        tz = local_now.tzinfo
+        raw = (date_str or "").strip()
+
+        if p == "day":
+            if raw:
+                try:
+                    dt = datetime.strptime(raw[:10], "%Y-%m-%d").replace(tzinfo=tz)
+                except ValueError as exc:
+                    raise ValueError("按日查询日期格式应为 YYYY-MM-DD") from exc
+            else:
+                dt = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+            start_dt = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            end_dt = start_dt + timedelta(days=1)
+            anchor = start_dt.strftime("%Y-%m-%d")
+            label = f"{anchor} 逐时统计"
+            specs = [(f"{h:02d}", f"{h:02d}:00", anchor) for h in range(24)]
+        elif p == "month":
+            if raw:
+                try:
+                    parts = raw.split("-")
+                    y = int(parts[0])
+                    m = int(parts[1]) if len(parts) >= 2 else 1
+                    if not (1970 <= y <= 2100 and 1 <= m <= 12):
+                        raise ValueError()
+                except (ValueError, IndexError) as exc:
+                    raise ValueError("按月查询月份格式应为 YYYY-MM") from exc
+            else:
+                y, m = local_now.year, local_now.month
+            days_in_month = calendar.monthrange(y, m)[1]
+            start_dt = datetime(y, m, 1, 0, 0, 0, tzinfo=tz)
+            end_dt = datetime(y + (1 if m == 12 else 0), (1 if m == 12 else m + 1), 1, 0, 0, 0, tzinfo=tz)
+            anchor = f"{y:04d}-{m:02d}"
+            label = f"{anchor} 逐日统计"
+            specs = [
+                (f"{y:04d}-{m:02d}-{d:02d}", f"{m:02d}-{d:02d}", f"{y:04d}-{m:02d}-{d:02d}")
+                for d in range(1, days_in_month + 1)
+            ]
+        else:
+            if raw:
+                try:
+                    y = int(raw[:4])
+                    if not (1970 <= y <= 2100):
+                        raise ValueError()
+                except ValueError as exc:
+                    raise ValueError("按年查询年份格式应为 YYYY") from exc
+            else:
+                y = local_now.year
+            start_dt = datetime(y, 1, 1, 0, 0, 0, tzinfo=tz)
+            end_dt = datetime(y + 1, 1, 1, 0, 0, 0, tzinfo=tz)
+            anchor = f"{y:04d}"
+            label = f"{anchor}年 逐月统计"
+            specs = [
+                (f"{y:04d}-{m:02d}", f"{m:02d}月", f"{y:04d}-{m:02d}")
+                for m in range(1, 13)
+            ]
+
+        return (
+            p,
+            anchor,
+            label,
+            int(start_dt.timestamp() * 1000),
+            int(end_dt.timestamp() * 1000),
+            specs,
+        )
+
+    @staticmethod
+    def _render_station_statistics_csv(payload: dict[str, Any]) -> bytes:
+        """导出全站日/月/年统计明细表为 UTF-8 BOM CSV。"""
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "时段",
+            "风电(kWh)",
+            "光伏(kWh)",
+            "柴发(kWh)",
+            "储能放电(kWh)",
+            "储能充电(kWh)",
+            "氢燃料发电(kWh)",
+            "制氢耗电(kWh)",
+            "常规负荷(kWh)",
+            "总发电(kWh)",
+            "总用电(kWh)",
+            "绿电占比(%)",
+            "峰值负荷(kW)",
+            "峰值发电(kW)",
+            "储能均值SOC(%)",
+            "储氢均值SOC(%)",
+            "有效采样(分钟)",
+        ])
+
+        def _c(v: Any) -> Any:
+            return "—" if v is None else v
+
+        for b in payload.get("buckets") or ():
+            writer.writerow([
+                b["label"],
+                _c(b["wind_kwh"]),
+                _c(b["pv_kwh"]),
+                _c(b["diesel_kwh"]),
+                _c(b["storage_discharge_kwh"]),
+                _c(b["storage_charge_kwh"]),
+                _c(b["hydrogen_gen_kwh"]),
+                _c(b["electrolyzer_kwh"]),
+                _c(b["load_kwh"]),
+                _c(b["total_gen_kwh"]),
+                _c(b["total_load_kwh"]),
+                _c(b["green_ratio_pct"]),
+                _c(b["peak_load_kw"]),
+                _c(b["peak_gen_kw"]),
+                _c(b["avg_storage_soc"]),
+                _c(b["avg_hydro_soc"]),
+                b.get("sample_minutes", 0),
+            ])
+        s = payload.get("summary") or {}
+        writer.writerow([
+            "合计 / 极值",
+            _c(s.get("wind_kwh")),
+            _c(s.get("pv_kwh")),
+            _c(s.get("diesel_kwh")),
+            _c(s.get("storage_discharge_kwh")),
+            _c(s.get("storage_charge_kwh")),
+            _c(s.get("hydrogen_gen_kwh")),
+            _c(s.get("electrolyzer_kwh")),
+            _c(s.get("load_kwh")),
+            _c(s.get("total_gen_kwh")),
+            _c(s.get("total_load_kwh")),
+            _c(s.get("green_ratio_pct")),
+            _c(s.get("peak_load_kw")),
+            _c(s.get("peak_gen_kw")),
+            _c(s.get("avg_storage_soc")),
+            _c(s.get("avg_hydro_soc")),
+            s.get("total_sample_minutes", 0),
+        ])
+        return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+    def get_station_statistics(
+        self,
+        *,
+        period: str = "day",
+        date_str: str | None = None,
+        fmt: str = "json",
+    ) -> tuple[str, bytes | dict[str, Any]]:
+        """查询全站按日（24h）、按月（逐日）、按年（逐月）真实能源统计表与曲线数据。"""
+        p, anchor, label, start_ms, end_ms, bucket_specs = self._parse_statistics_window(period, date_str)
+        fmt_l = str(fmt or "json").strip().lower()
+        if fmt_l not in {"json", "csv"}:
+            raise ValueError("导出格式 format 仅支持 json / csv")
+
+        cache_key = (p, anchor)
+        now_mono = time.monotonic()
+        if fmt_l == "json":
+            with self._cache_lock:
+                cached = self._stats_cache.get(cache_key)
+                if cached is not None and (now_mono - cached[0]) < 8.0:
+                    return "application/json; charset=utf-8", cached[1]
+
+        devices = self._read_all_devices()
+        model_params_map = self._read_model_params()[0]
+        energy_rt = self._aggregate_energy(devices)
+        derived_tmp = compute_polar_derived_metrics(
+            rt=energy_rt,
+            env={},
+            model_params_map=model_params_map,
+            devices=devices,
+        )
+        avg_sfc_g_kwh = derived_tmp.get("avg_sfc_g_kwh")
+
+        hr_rows: list[sqlite3.Row] = []
+        avail_dates: set[str] = set()
+        avail_months: set[str] = set()
+        avail_years: set[str] = set()
+        min_date: str | None = None
+        max_date: str | None = None
+        now_ms = int(time.time() * 1000)
+
+        if self.history_db.is_file():
+            # 1. 按需补算：若目标区间与 device_minute_rollup 有交集且 station_hourly_stats 尚未覆盖或为进行中的当前小时
+            rollup_min: int | None = None
+            rollup_max: int | None = None
+            with self._open_history(readonly=True) as conn:
+                rmn = conn.execute(
+                    "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms ASC LIMIT 1"
+                ).fetchone()
+                rmx = conn.execute(
+                    "SELECT bucket_ms FROM device_minute_rollup ORDER BY bucket_ms DESC LIMIT 1"
+                ).fetchone()
+                if rmn and rmx and rmn[0] is not None and rmx[0] is not None:
+                    rollup_min, rollup_max = int(rmn[0]), int(rmx[0])
+                ov_s = max(start_ms, (rollup_min // 3_600_000) * 3_600_000) if rollup_min is not None else start_ms
+                ov_e = min(end_ms, (rollup_max // 3_600_000) * 3_600_000 + 3_600_000) if rollup_max is not None else start_ms
+                need_sync_s: int | None = None
+                need_sync_e: int | None = None
+                if rollup_min is not None and ov_e > ov_s:
+                    # 检查已有小时覆盖
+                    st_stat = conn.execute(
+                        "SELECT COUNT(*), MIN(hour_ms), MAX(hour_ms), MAX(updated_ms) "
+                        "FROM station_hourly_stats WHERE hour_ms>=? AND hour_ms<?",
+                        (ov_s, ov_e),
+                    ).fetchone()
+                    st_cnt = int(st_stat[0] or 0)
+                    st_min_hr = int(st_stat[1]) if st_stat[1] is not None else None
+                    st_max_hr = int(st_stat[2]) if st_stat[2] is not None else None
+                    st_max_upd = int(st_stat[3]) if st_stat[3] is not None else 0
+                    curr_hr = (now_ms // 3_600_000) * 3_600_000
+                    # 最多单次即时补算最近 7 天，避免超长区间首次同步阻塞 HTTP；其余由后台线程完成
+                    max_sync_span = 7 * 86_400_000
+                    if st_cnt == 0 or st_min_hr is None or st_min_hr > ov_s or (st_max_hr is not None and st_max_hr + 3_600_000 < ov_e):
+                        need_sync_e = ov_e
+                        need_sync_s = max(ov_s, ov_e - max_sync_span)
+                    elif start_ms <= curr_hr < end_ms and (now_ms - st_max_upd) >= 25_000:
+                        need_sync_s = max(ov_s, curr_hr - 3_600_000)
+                        need_sync_e = min(ov_e, curr_hr + 3_600_000)
+
+            if need_sync_s is not None and need_sync_e is not None and need_sync_e > need_sync_s:
+                with self._backfill_lock:
+                    self._sync_station_hourly_range(need_sync_s, need_sync_e, devices=devices)
+
+            # 2. 毫秒级读取目标区间小时记录与全库可用日期索引
+            with self._open_history(readonly=True) as conn:
+                hr_rows = conn.execute(
+                    "SELECT * FROM station_hourly_stats WHERE hour_ms>=? AND hour_ms<? ORDER BY hour_ms ASC",
+                    (start_ms, end_ms),
+                ).fetchall()
+                all_hrs = conn.execute(
+                    "SELECT hour_ms FROM station_hourly_stats WHERE sample_minutes > 0 ORDER BY hour_ms ASC"
+                ).fetchall()
+                for (h_ms,) in all_hrs:
+                    dt_h = datetime.fromtimestamp(int(h_ms) / 1000.0).astimezone()
+                    avail_dates.add(dt_h.strftime("%Y-%m-%d"))
+                    avail_months.add(dt_h.strftime("%Y-%m"))
+                    avail_years.add(dt_h.strftime("%Y"))
+                if rollup_min is not None and rollup_max is not None:
+                    d_min = datetime.fromtimestamp(rollup_min / 1000.0).astimezone()
+                    d_max = datetime.fromtimestamp(rollup_max / 1000.0).astimezone()
+                    cur_d = d_min.replace(hour=0, minute=0, second=0, microsecond=0)
+                    end_d = d_max.replace(hour=0, minute=0, second=0, microsecond=0)
+                    while cur_d <= end_d:
+                        avail_dates.add(cur_d.strftime("%Y-%m-%d"))
+                        avail_months.add(cur_d.strftime("%Y-%m"))
+                        avail_years.add(cur_d.strftime("%Y"))
+                        cur_d += timedelta(days=1)
+
+        sorted_dates = sorted(avail_dates)
+        sorted_months = sorted(avail_months)
+        sorted_years = sorted(avail_years)
+        if sorted_dates:
+            min_date, max_date = sorted_dates[0], sorted_dates[-1]
+
+        # 3. 按粒度归组到各自然桶（绝不伪造空桶数据）
+        grouped: dict[str, list[sqlite3.Row]] = defaultdict(list)
+        for r in hr_rows:
+            if int(r["sample_minutes"] or 0) <= 0:
+                continue
+            dt_r = datetime.fromtimestamp(int(r["hour_ms"]) / 1000.0).astimezone()
+            if p == "day":
+                b_key = dt_r.strftime("%H")
+            elif p == "month":
+                b_key = dt_r.strftime("%Y-%m-%d")
+            else:
+                b_key = dt_r.strftime("%Y-%m")
+            grouped[b_key].append(r)
+
+        buckets: list[dict[str, Any]] = []
+        tot_w = tot_pv = tot_d = tot_st_dis = tot_st_chg = tot_h2 = tot_el = tot_ld = 0.0
+        tot_minutes = 0
+        valid_bucket_count = 0
+        max_peak_ld: float | None = None
+        max_peak_gen: float | None = None
+        all_st_soc_w = 0.0
+        all_st_soc_n = 0
+        all_h2_soc_w = 0.0
+        all_h2_soc_n = 0
+
+        for b_key, b_label, drill_anchor in bucket_specs:
+            rows_in_bucket = grouped.get(b_key)
+            if not rows_in_bucket:
+                buckets.append({
+                    "key": b_key,
+                    "label": b_label,
+                    "drill_anchor": drill_anchor,
+                    "has_data": False,
+                    "sample_minutes": 0,
+                    "wind_kwh": None,
+                    "pv_kwh": None,
+                    "diesel_kwh": None,
+                    "storage_discharge_kwh": None,
+                    "storage_charge_kwh": None,
+                    "hydrogen_gen_kwh": None,
+                    "electrolyzer_kwh": None,
+                    "load_kwh": None,
+                    "renewable_kwh": None,
+                    "total_gen_kwh": None,
+                    "total_load_kwh": None,
+                    "green_ratio_pct": None,
+                    "peak_load_kw": None,
+                    "peak_gen_kw": None,
+                    "avg_load_kw": None,
+                    "avg_storage_soc": None,
+                    "avg_hydro_soc": None,
+                })
+                continue
+
+            valid_bucket_count += 1
+            bw = sum(float(r["wind_kwh"] or 0.0) for r in rows_in_bucket)
+            bpv = sum(float(r["pv_kwh"] or 0.0) for r in rows_in_bucket)
+            bd = sum(float(r["diesel_kwh"] or 0.0) for r in rows_in_bucket)
+            bst_dis = sum(float(r["storage_discharge_kwh"] or 0.0) for r in rows_in_bucket)
+            bst_chg = sum(float(r["storage_charge_kwh"] or 0.0) for r in rows_in_bucket)
+            bh2 = sum(float(r["hydrogen_gen_kwh"] or 0.0) for r in rows_in_bucket)
+            bel = sum(float(r["electrolyzer_kwh"] or 0.0) for r in rows_in_bucket)
+            bld = sum(float(r["load_kwh"] or 0.0) for r in rows_in_bucket)
+            b_mins = sum(int(r["sample_minutes"] or 0) for r in rows_in_bucket)
+
+            b_ren = bw + bpv + bh2
+            b_gen = b_ren + bd + bst_dis
+            b_tot_ld = bld + bel
+            b_green = round(b_ren / b_gen * 100.0, 1) if b_gen > 1e-6 else None
+
+            pl_vals = [float(r["peak_load_kw"]) for r in rows_in_bucket if r["peak_load_kw"] is not None]
+            pg_vals = [float(r["peak_gen_kw"]) for r in rows_in_bucket if r["peak_gen_kw"] is not None]
+            b_peak_ld = round(max(pl_vals), 2) if pl_vals else None
+            b_peak_gen = round(max(pg_vals), 2) if pg_vals else None
+
+            # 按样本分钟加权均值
+            ld_w_sum = sum(float(r["avg_load_kw"]) * int(r["sample_minutes"] or 0) for r in rows_in_bucket if r["avg_load_kw"] is not None)
+            ld_w_n = sum(int(r["sample_minutes"] or 0) for r in rows_in_bucket if r["avg_load_kw"] is not None)
+            b_avg_ld = round(ld_w_sum / ld_w_n, 2) if ld_w_n > 0 else None
+
+            st_soc_sum = sum(float(r["avg_storage_soc"]) * int(r["sample_minutes"] or 0) for r in rows_in_bucket if r["avg_storage_soc"] is not None)
+            st_soc_n = sum(int(r["sample_minutes"] or 0) for r in rows_in_bucket if r["avg_storage_soc"] is not None)
+            b_st_soc = round(st_soc_sum / st_soc_n, 1) if st_soc_n > 0 else None
+
+            h2_soc_sum = sum(float(r["avg_hydro_soc"]) * int(r["sample_minutes"] or 0) for r in rows_in_bucket if r["avg_hydro_soc"] is not None)
+            h2_soc_n = sum(int(r["sample_minutes"] or 0) for r in rows_in_bucket if r["avg_hydro_soc"] is not None)
+            b_h2_soc = round(h2_soc_sum / h2_soc_n, 1) if h2_soc_n > 0 else None
+
+            tot_w += bw
+            tot_pv += bpv
+            tot_d += bd
+            tot_st_dis += bst_dis
+            tot_st_chg += bst_chg
+            tot_h2 += bh2
+            tot_el += bel
+            tot_ld += bld
+            tot_minutes += b_mins
+            if b_peak_ld is not None and (max_peak_ld is None or b_peak_ld > max_peak_ld):
+                max_peak_ld = b_peak_ld
+            if b_peak_gen is not None and (max_peak_gen is None or b_peak_gen > max_peak_gen):
+                max_peak_gen = b_peak_gen
+            all_st_soc_w += st_soc_sum
+            all_st_soc_n += st_soc_n
+            all_h2_soc_w += h2_soc_sum
+            all_h2_soc_n += h2_soc_n
+
+            buckets.append({
+                "key": b_key,
+                "label": b_label,
+                "drill_anchor": drill_anchor,
+                "has_data": True,
+                "sample_minutes": b_mins,
+                "wind_kwh": round(bw, 2),
+                "pv_kwh": round(bpv, 2),
+                "diesel_kwh": round(bd, 2),
+                "storage_discharge_kwh": round(bst_dis, 2),
+                "storage_charge_kwh": round(bst_chg, 2),
+                "hydrogen_gen_kwh": round(bh2, 2),
+                "electrolyzer_kwh": round(bel, 2),
+                "load_kwh": round(bld, 2),
+                "renewable_kwh": round(b_ren, 2),
+                "total_gen_kwh": round(b_gen, 2),
+                "total_load_kwh": round(b_tot_ld, 2),
+                "green_ratio_pct": b_green,
+                "peak_load_kw": b_peak_ld,
+                "peak_gen_kw": b_peak_gen,
+                "avg_load_kw": b_avg_ld,
+                "avg_storage_soc": b_st_soc,
+                "avg_hydro_soc": b_h2_soc,
+            })
+
+        if valid_bucket_count > 0:
+            tot_ren = tot_w + tot_pv + tot_h2
+            tot_gen = tot_ren + tot_d + tot_st_dis
+            tot_all_ld = tot_ld + tot_el
+            diesel_saved_tons = (
+                round((tot_w + tot_pv) * float(avg_sfc_g_kwh) / 1_000_000.0, 4)
+                if (avg_sfc_g_kwh is not None and float(avg_sfc_g_kwh) > 0)
+                else None
+            )
+            summary: dict[str, Any] = {
+                "has_data": True,
+                "valid_buckets": valid_bucket_count,
+                "total_buckets": len(buckets),
+                "total_sample_minutes": tot_minutes,
+                "wind_kwh": round(tot_w, 2),
+                "pv_kwh": round(tot_pv, 2),
+                "diesel_kwh": round(tot_d, 2),
+                "storage_discharge_kwh": round(tot_st_dis, 2),
+                "storage_charge_kwh": round(tot_st_chg, 2),
+                "hydrogen_gen_kwh": round(tot_h2, 2),
+                "electrolyzer_kwh": round(tot_el, 2),
+                "load_kwh": round(tot_ld, 2),
+                "renewable_kwh": round(tot_ren, 2),
+                "total_gen_kwh": round(tot_gen, 2),
+                "total_load_kwh": round(tot_all_ld, 2),
+                "green_ratio_pct": round(tot_ren / tot_gen * 100.0, 1) if tot_gen > 1e-6 else None,
+                "peak_load_kw": max_peak_ld,
+                "peak_gen_kw": max_peak_gen,
+                "avg_storage_soc": round(all_st_soc_w / all_st_soc_n, 1) if all_st_soc_n > 0 else None,
+                "avg_hydro_soc": round(all_h2_soc_w / all_h2_soc_n, 1) if all_h2_soc_n > 0 else None,
+                "diesel_saved_tons": diesel_saved_tons,
+            }
+        else:
+            summary = {
+                "has_data": False,
+                "valid_buckets": 0,
+                "total_buckets": len(buckets),
+                "total_sample_minutes": 0,
+                "wind_kwh": None,
+                "pv_kwh": None,
+                "diesel_kwh": None,
+                "storage_discharge_kwh": None,
+                "storage_charge_kwh": None,
+                "hydrogen_gen_kwh": None,
+                "electrolyzer_kwh": None,
+                "load_kwh": None,
+                "renewable_kwh": None,
+                "total_gen_kwh": None,
+                "total_load_kwh": None,
+                "green_ratio_pct": None,
+                "peak_load_kw": None,
+                "peak_gen_kw": None,
+                "avg_storage_soc": None,
+                "avg_hydro_soc": None,
+                "diesel_saved_tons": None,
+            }
+
+        payload = {
+            "period": p,
+            "anchor": anchor,
+            "label": label,
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "available": {
+                "min_date": min_date,
+                "max_date": max_date,
+                "dates": sorted_dates[-90:],
+                "months": sorted_months,
+                "years": sorted_years,
+            },
+            "summary": summary,
+            "buckets": buckets,
+        }
+        with self._cache_lock:
+            self._stats_cache[cache_key] = (time.monotonic(), payload)
+
+        if fmt_l == "csv":
+            return "text/csv; charset=utf-8", self._render_station_statistics_csv(payload)
+        return "application/json; charset=utf-8", payload
+
+    # -------------------- 专项分析（风/光特性散点、储能均衡、氢能工艺）与通信完整率 --------------------
+    def get_analytics_snapshot(self, *, hours: float = 24.0) -> dict[str, Any]:
+        """返回秦岭站专项分析所需真实快照与历史散点/曲线（严禁造数，无数据返回空数组或 None）。"""
+        hours_f = float(hours)
+        if not math.isfinite(hours_f) or hours_f <= 0:
+            raise ValueError("时间窗口 hours 必须为有限正数")
+        span_hours = round(max(1.0, min(72.0, hours_f)), 2)
+
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            cached = self._analytics_cache.get(span_hours)
+            if cached is not None and (now_mono - cached[0]) < 5.0:
+                return cached[1]
+
+        devices = self._read_all_devices()
+        energy = self._aggregate_energy(devices)
+        now_ms = int(time.time() * 1000)
+        since_ms = now_ms - int(span_hours * 3_600_000)
+
+        # 1. 提取单机实时出力、储能均衡单元、风速/辐照传感器与完整氢能工艺量测
+        wind_units: list[dict[str, Any]] = []
+        pv_units: list[dict[str, Any]] = []
+        storage_pwr_by_name: dict[str, dict[str, Any]] = {}
+        storage_soc_units: list[dict[str, Any]] = []
+        wind_sensor_dev: tuple[str, int] | None = None
+        pv_sensor_dev: tuple[str, int] | None = None
+        wind_gen_ref: tuple[str, int] | None = None
+        pv_gen_ref: tuple[str, int] | None = None
+        storage_soc_refs: list[tuple[str, int, str]] = []
+        hydro_storage_ref: tuple[str, int] | None = None
+
+        h2_electrolyzer = {"name": "交流电制氢-1", "p_kw": None, "u_v": None, "i_a": None, "run": None}
+        h2_source = {"name": "电制氢氢源", "pressure_mpa": None, "flow_nm3h": None, "run": None}
+        h2_tank = {"name": "集装格式储氢罐-1", "soc_pct": None, "pressure_mpa": None, "flow_nm3h": None, "run": None}
+        h2_load = {"name": "燃料电池氢荷", "pressure_mpa": None, "flow_nm3h": None, "run": None}
+        h2_fc = {"name": "直流燃料电池-1", "p_kw": None, "u_v": None, "i_a": None, "run": None}
+
+        for dev in devices:
+            t = dev["table_name"]
+            idx = int(dev["idx"])
+            name = str(dev["name"] or f"{t}#{idx}")
+            m_map = {m["metric"]: m for m in dev["metrics"]}
+
+            def _mv(k: str) -> float | None:
+                m = m_map.get(k)
+                return _to_float(m["value"]) if m else None
+
+            def _disp(k: str) -> float | None:
+                m = m_map.get(k)
+                return _to_float(m["display_value"]) if m else None
+
+            if t in {"ACGenerator", "DCGenerator"}:
+                p_val = _mv("p")
+                u_val = _mv("uab") if t == "ACGenerator" else _mv("u")
+                i_val = _mv("ia") if t == "ACGenerator" else _mv("i")
+                run_v = dev.get("run")
+                if "风电" in name or "风力" in name:
+                    if wind_gen_ref is None:
+                        wind_gen_ref = (t, idx)
+                    wind_units.append({
+                        "dev_id": dev["dev_id"], "table_name": t, "idx": idx, "name": name,
+                        "p_kw": round(p_val, 2) if p_val is not None else None,
+                        "u_v": round(u_val, 1) if u_val is not None else None,
+                        "i_a": round(i_val, 2) if i_val is not None else None,
+                        "run": run_v,
+                    })
+                elif "光伏" in name:
+                    if pv_gen_ref is None and t == "DCGenerator":
+                        pv_gen_ref = (t, idx)
+                    pv_units.append({
+                        "dev_id": dev["dev_id"], "table_name": t, "idx": idx, "name": name,
+                        "bus": "DC" if t == "DCGenerator" else "AC",
+                        "p_kw": round(p_val, 2) if p_val is not None else None,
+                        "u_v": round(u_val, 1) if u_val is not None else None,
+                        "i_a": round(i_val, 2) if i_val is not None else None,
+                        "run": run_v,
+                    })
+                elif "储能" in name:
+                    storage_pwr_by_name[name] = {
+                        "dev_id": dev["dev_id"], "table_name": t, "idx": idx,
+                        "bus": "DC" if t == "DCGenerator" else "AC",
+                        "p_kw": round(p_val, 2) if p_val is not None else None,
+                        "u_v": round(u_val, 1) if u_val is not None else None,
+                        "i_a": round(i_val, 2) if i_val is not None else None,
+                        "run": run_v,
+                    }
+                elif "燃料电池" in name or "氢" in name:
+                    h2_fc = {
+                        "name": name,
+                        "p_kw": round(p_val, 2) if p_val is not None else None,
+                        "u_v": round(u_val, 1) if u_val is not None else None,
+                        "i_a": round(i_val, 2) if i_val is not None else None,
+                        "run": run_v,
+                    }
+            elif t == "ACLoad" and "制氢" in name:
+                p_val = _mv("p")
+                u_val = _mv("uab")
+                i_val = _mv("ia")
+                h2_electrolyzer = {
+                    "name": name.split("_")[0],
+                    "p_kw": round(p_val, 2) if p_val is not None else None,
+                    "u_v": round(u_val, 1) if u_val is not None else None,
+                    "i_a": round(i_val, 2) if i_val is not None else None,
+                    "run": dev.get("run"),
+                }
+            elif t == "ACWindGen" and wind_sensor_dev is None and "wind_speed" in m_map:
+                wind_sensor_dev = (t, idx)
+            elif t in {"DCPVGen", "ACPVGen"} and pv_sensor_dev is None and "irradiance" in m_map:
+                pv_sensor_dev = (t, idx)
+            elif t in {"ACStorageGen", "DCStorageGen"}:
+                soc_v = _disp("soc")
+                storage_soc_refs.append((t, idx, name))
+                storage_soc_units.append({
+                    "name": name,
+                    "soc_table": t,
+                    "soc_idx": idx,
+                    "bus": "DC" if t == "DCStorageGen" else "AC",
+                    "soc_pct": round(soc_v, 1) if soc_v is not None else None,
+                })
+            elif t == "HydroSource":
+                pr = _mv("pressure")
+                fl = _mv("flow")
+                h2_source = {
+                    "name": name.split("_")[0],
+                    "pressure_mpa": round(pr, 2) if pr is not None else None,
+                    "flow_nm3h": round(fl, 2) if fl is not None else None,
+                    "run": dev.get("run"),
+                }
+            elif t == "HydroStorage":
+                hydro_storage_ref = (t, idx)
+                soc_v = _disp("soc")
+                pr = _mv("pressure")
+                fl = _mv("flow")
+                h2_tank = {
+                    "name": name,
+                    "soc_pct": round(soc_v, 1) if soc_v is not None else None,
+                    "pressure_mpa": round(pr, 2) if pr is not None else None,
+                    "flow_nm3h": round(fl, 2) if fl is not None else None,
+                    "run": dev.get("run"),
+                }
+            elif t == "HydroLoad":
+                pr = _mv("pressure")
+                fl = _mv("flow")
+                h2_load = {
+                    "name": name.split("_")[0],
+                    "pressure_mpa": round(pr, 2) if pr is not None else None,
+                    "flow_nm3h": round(fl, 2) if fl is not None else None,
+                    "run": dev.get("run"),
+                }
+
+        if pv_gen_ref is None and pv_units:
+            pv_gen_ref = (pv_units[0]["table_name"], pv_units[0]["idx"])
+
+        # 合并电化学储能单元的 SOC 与有功/电压/电流
+        storage_units: list[dict[str, Any]] = []
+        for su in storage_soc_units:
+            pw = storage_pwr_by_name.get(su["name"]) or {}
+            storage_units.append({
+                "name": su["name"],
+                "bus": su["bus"],
+                "dev_id": pw.get("dev_id") or f"{su['soc_table']}-{su['soc_idx']}",
+                "table_name": pw.get("table_name") or su["soc_table"],
+                "idx": pw.get("idx") or su["soc_idx"],
+                "soc_pct": su["soc_pct"],
+                "p_kw": pw.get("p_kw"),
+                "u_v": pw.get("u_v"),
+                "i_a": pw.get("i_a"),
+                "run": pw.get("run"),
+            })
+
+        # 2. 从 device_minute_rollup 聚簇主键查询真实风速-风电散点、辐照-光伏散点与 24h 储氢/储能趋势
+        wind_scatter: list[list[float]] = []
+        pv_scatter: list[list[float]] = []
+        storage_soc_curve: list[list[float]] = []
+        hydro_soc_curve: list[list[float]] = []
+        hydro_pressure_curve: list[list[float]] = []
+
+        if self.history_db.is_file():
+            with self._open_history(readonly=True) as conn:
+                def _fetch_series(tbl: str, idx_i: int, metric: str) -> dict[int, float]:
+                    rows = conn.execute(
+                        "SELECT bucket_ms, avg_val FROM device_minute_rollup "
+                        "WHERE table_name=? AND idx=? AND metric=? AND bucket_ms>=? AND bucket_ms<=? "
+                        "ORDER BY bucket_ms ASC",
+                        (tbl, idx_i, metric, since_ms, now_ms),
+                    ).fetchall()
+                    return {int(ts): float(v) for ts, v in rows if v is not None and math.isfinite(float(v))}
+
+                # 风速-风电散点（采样至最多 260 点保持清晰流畅）
+                if wind_sensor_dev and wind_units:
+                    ws_map = _fetch_series(wind_sensor_dev[0], wind_sensor_dev[1], "wind_speed")
+                    if ws_map:
+                        wp_sum: dict[int, float] = defaultdict(float)
+                        for wu in wind_units:
+                            for ts, pv in _fetch_series(wu["table_name"], wu["idx"], "p").items():
+                                if ts in ws_map:
+                                    wp_sum[ts] += pv
+                        common_ts = sorted(wp_sum.keys())
+                        step = max(1, len(common_ts) // 260)
+                        wind_scatter = [
+                            [round(ws_map[ts], 2), round(wp_sum[ts], 2)]
+                            for ts in common_ts[::step]
+                        ]
+
+                # 辐照-光伏散点
+                if pv_sensor_dev and pv_units:
+                    irr_map = _fetch_series(pv_sensor_dev[0], pv_sensor_dev[1], "irradiance")
+                    if irr_map:
+                        pp_sum: dict[int, float] = defaultdict(float)
+                        for pu in pv_units:
+                            for ts, pv in _fetch_series(pu["table_name"], pu["idx"], "p").items():
+                                if ts in irr_map:
+                                    pp_sum[ts] += pv
+                        common_ts = sorted(pp_sum.keys())
+                        step = max(1, len(common_ts) // 260)
+                        pv_scatter = [
+                            [round(irr_map[ts], 1), round(pp_sum[ts], 2)]
+                            for ts in common_ts[::step]
+                        ]
+
+                # 电化学储能平均 SOC 曲线（5 分钟分桶降采样）
+                if storage_soc_refs:
+                    soc_buckets: dict[int, list[float]] = defaultdict(list)
+                    for st_tbl, st_idx, _ in storage_soc_refs:
+                        for ts, v in _fetch_series(st_tbl, st_idx, "soc").items():
+                            val = v * 100.0 if 0.0 <= v <= 1.5 else v
+                            soc_buckets[(ts // 300_000) * 300_000].append(val)
+                    storage_soc_curve = [
+                        [ts, round(sum(vs) / len(vs), 2)]
+                        for ts, vs in sorted(soc_buckets.items())
+                    ]
+
+                # 储氢罐 SOC 与压力曲线
+                if hydro_storage_ref:
+                    hs_map = _fetch_series(hydro_storage_ref[0], hydro_storage_ref[1], "soc")
+                    hp_map = _fetch_series(hydro_storage_ref[0], hydro_storage_ref[1], "pressure")
+                    if hs_map:
+                        hb: dict[int, list[float]] = defaultdict(list)
+                        for ts, v in hs_map.items():
+                            val = v * 100.0 if 0.0 <= v <= 1.5 else v
+                            hb[(ts // 300_000) * 300_000].append(val)
+                        hydro_soc_curve = [[ts, round(sum(vs) / len(vs), 2)] for ts, vs in sorted(hb.items())]
+                    if hp_map:
+                        pb: dict[int, list[float]] = defaultdict(list)
+                        for ts, v in hp_map.items():
+                            pb[(ts // 300_000) * 300_000].append(v)
+                        hydro_pressure_curve = [[ts, round(sum(vs) / len(vs), 2)] for ts, vs in sorted(pb.items())]
+
+        # 3. 整理可供「多测点小多图」勾选的真实设备量测目录
+        trend_catalog: list[dict[str, Any]] = []
+        priority_metrics = {"p", "soc", "uab", "u", "wind_speed", "irradiance", "pressure", "flow"}
+        for dev in devices:
+            if dev["table_name"] in {"ACNode", "DCNode", "ACRealBs", "DCRealBs", "HydroNode"}:
+                continue
+            pts = []
+            for m in dev["metrics"]:
+                if m["rtu_id"] is None or m["metric"] not in priority_metrics:
+                    continue
+                pts.append({
+                    "key": f"{dev['table_name']}:{dev['idx']}:{m['metric']}",
+                    "table_name": dev["table_name"],
+                    "idx": dev["idx"],
+                    "metric": m["metric"],
+                    "label": m["label"],
+                    "unit": m["unit"],
+                    "value": m["display_value"],
+                })
+            if pts:
+                trend_catalog.append({
+                    "dev_id": dev["dev_id"],
+                    "name": dev["name"],
+                    "category": dev["category"],
+                    "metrics": pts,
+                })
+
+        result = {
+            "hours": span_hours,
+            "now_ms": now_ms,
+            "realtime": energy,
+            "wind_scatter": {
+                "points": wind_scatter,
+                "now": (
+                    [energy["wind_speed"], energy["wind_kw"]]
+                    if energy.get("wind_speed") is not None
+                    else None
+                ),
+            },
+            "pv_scatter": {
+                "points": pv_scatter,
+                "now": (
+                    [energy["irradiance"], energy["pv_kw"]]
+                    if energy.get("irradiance") is not None
+                    else None
+                ),
+            },
+            "wind_units": wind_units,
+            "pv_units": pv_units,
+            "storage_units": storage_units,
+            "hydrogen": {
+                "electrolyzer": h2_electrolyzer,
+                "source": h2_source,
+                "tank": h2_tank,
+                "load": h2_load,
+                "fuel_cell": h2_fc,
+            },
+            "storage_curves": {
+                "bess_soc": storage_soc_curve,
+                "hydro_soc": hydro_soc_curve,
+                "hydro_pressure": hydro_pressure_curve,
+            },
+            "trend_catalog": trend_catalog,
+        }
+        with self._cache_lock:
+            self._analytics_cache[span_hours] = (time.monotonic(), result)
+        return result
+
+    def get_comm_completeness(self, *, days: int = 14) -> dict[str, Any]:
+        """按聚簇主键统计近 N 天核心代表设备组的每日有效采样完整率热力矩阵（0–100%，无采集日为 None）。"""
+        span_days = max(3, min(30, int(days)))
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            cached = self._completeness_cache.get(span_days)
+            if cached is not None and (now_mono - cached[0]) < 20.0:
+                return cached[1]
+        local_now = datetime.now().astimezone()
+        tz = local_now.tzinfo
+        today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        start_dt = today_start - timedelta(days=span_days - 1)
+        start_ms = int(start_dt.timestamp() * 1000)
+        now_ms = int(local_now.timestamp() * 1000)
+        elapsed_today_mins = max(1, int((local_now - today_start).total_seconds() // 60) + 1)
+
+        day_specs: list[tuple[str, str, int, int, int]] = []
+        for i in range(span_days):
+            d_dt = start_dt + timedelta(days=i)
+            d_next = d_dt + timedelta(days=1)
+            expected = elapsed_today_mins if i == span_days - 1 else 1440
+            day_specs.append((
+                d_dt.strftime("%Y-%m-%d"),
+                d_dt.strftime("%m-%d"),
+                int(d_dt.timestamp() * 1000),
+                int(d_next.timestamp() * 1000),
+                expected,
+            ))
+
+        devices = self._read_all_devices()
+        # 挑选全站关键子系统代表测点（每类最多 2 个代表设备，避免 222 台全扫耗时）
+        probes: list[tuple[str, str, int, str]] = []
+        picked_roles: dict[str, int] = defaultdict(int)
+        role_rules = [
+            ("风电阵列", lambda d: d["table_name"] == "ACGenerator" and ("风电" in d["name"] or "风力" in d["name"]), "p", 2),
+            ("风速传感", lambda d: d["table_name"] == "ACWindGen", "wind_speed", 1),
+            ("光伏阵列", lambda d: d["table_name"] in {"DCGenerator", "ACGenerator"} and "光伏" in d["name"], "p", 2),
+            ("辐照传感", lambda d: d["table_name"] in {"DCPVGen", "ACPVGen"}, "irradiance", 1),
+            ("柴发保供", lambda d: d["table_name"] == "ACGenerator" and "柴油" in d["name"], "p", 2),
+            ("电化学储能", lambda d: d["table_name"] in {"ACStorageGen", "DCStorageGen"}, "soc", 2),
+            ("电制氢负荷", lambda d: d["table_name"] == "ACLoad" and "制氢" in d["name"], "p", 1),
+            ("储氢罐", lambda d: d["table_name"] == "HydroStorage", "soc", 1),
+            ("燃料电池", lambda d: d["table_name"] == "DCGenerator" and ("燃料电池" in d["name"] or "氢" in d["name"]), "p", 1),
+            ("交流总负荷", lambda d: d["table_name"] == "ACLoad" and "制氢" not in d["name"], "p", 1),
+            ("直流总负荷", lambda d: d["table_name"] == "DCLoad", "p", 1),
+        ]
+        for label, pred, metric, limit in role_rules:
+            for d in devices:
+                if picked_roles[label] >= limit:
+                    break
+                if pred(d) and any(m["metric"] == metric and m["rtu_id"] is not None for m in d["metrics"]):
+                    picked_roles[label] += 1
+                    row_name = d["name"] if limit > 1 else label
+                    probes.append((row_name, d["table_name"], int(d["idx"]), metric))
+
+        rows_out: list[dict[str, Any]] = []
+        valid_pcts: list[float] = []
+        if self.history_db.is_file() and probes:
+            with self._open_history(readonly=True) as conn:
+                for row_name, tbl, idx_i, metric in probes:
+                    # 一次聚簇范围查询拿到该设备近 N 天所有分钟时间戳
+                    b_rows = conn.execute(
+                        "SELECT bucket_ms FROM device_minute_rollup "
+                        "WHERE table_name=? AND idx=? AND metric=? AND bucket_ms>=? AND bucket_ms<=?",
+                        (tbl, idx_i, metric, start_ms, now_ms),
+                    ).fetchall()
+                    day_counts: dict[str, int] = defaultdict(int)
+                    for (b_ms,) in b_rows:
+                        d_key = datetime.fromtimestamp(int(b_ms) / 1000.0, tz=tz).strftime("%Y-%m-%d")
+                        day_counts[d_key] += 1
+                    cells: list[dict[str, Any]] = []
+                    for d_key, d_lbl, _, _, expected in day_specs:
+                        cnt = day_counts.get(d_key, 0)
+                        if cnt <= 0:
+                            cells.append({"date": d_key, "minutes": 0, "expected": expected, "pct": None})
+                        else:
+                            pct = round(min(100.0, cnt / expected * 100.0), 1)
+                            valid_pcts.append(pct)
+                            cells.append({"date": d_key, "minutes": cnt, "expected": expected, "pct": pct})
+                    non_null = [c["pct"] for c in cells if c["pct"] is not None]
+                    rows_out.append({
+                        "label": row_name,
+                        "table_name": tbl,
+                        "idx": idx_i,
+                        "metric": metric,
+                        "avg_pct": round(sum(non_null) / len(non_null), 1) if non_null else None,
+                        "cells": cells,
+                    })
+
+        result = {
+            "days": span_days,
+            "dates": [{"date": d[0], "label": d[1]} for d in day_specs],
+            "overall_pct": round(sum(valid_pcts) / len(valid_pcts), 1) if valid_pcts else None,
+            "rows": rows_out,
+        }
+        with self._cache_lock:
+            self._completeness_cache[span_days] = (time.monotonic(), result)
         return result

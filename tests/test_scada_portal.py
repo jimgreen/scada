@@ -796,6 +796,118 @@ class ScadaPortalTests(unittest.TestCase):
         self.assertIsNone(w3["effective"]["temperature_c"])
         self.assertIsNone(w3["effective"]["pressure_hpa"])
 
+    def test_station_statistics_day_month_year_and_csv(self):
+        # 1. 页面直达路由与核心 DOM 存在
+        st_page, _, raw_page = http_get(self.httpd.server_port, "/statistics")
+        self.assertEqual(st_page, 200)
+        html_txt = raw_page.decode("utf-8")
+        for token in ("view-statistics", "st-canvas", "st-table", "st-period-tabs", "st-export-csv"):
+            self.assertIn(token, html_txt)
+
+        # 2. 主动采样一次，确保当前小时有真实分钟桶记录
+        sampled = self.httpd.service.sample_once()
+        self.assertGreater(sampled, 0)
+
+        # 按日：24 小时桶，当前小时有真实数据，其余小时严格为 None 不造数
+        st_d, _, body_d = http_get(self.httpd.server_port, "/api/statistics?period=day")
+        self.assertEqual(st_d, 200)
+        day_obj = json.loads(body_d)
+        self.assertEqual(day_obj["period"], "day")
+        self.assertEqual(len(day_obj["buckets"]), 24)
+        self.assertTrue(day_obj["summary"]["has_data"])
+        self.assertGreater(day_obj["summary"]["total_gen_kwh"], 0)
+        self.assertGreater(day_obj["summary"]["total_load_kwh"], 0)
+        self.assertAlmostEqual(day_obj["summary"]["peak_load_kw"], 150.0, places=1)
+        valid_hrs = [b for b in day_obj["buckets"] if b["has_data"]]
+        empty_hrs = [b for b in day_obj["buckets"] if not b["has_data"]]
+        self.assertGreaterEqual(len(valid_hrs), 1)
+        self.assertGreaterEqual(len(empty_hrs), 1)
+        self.assertIsNone(empty_hrs[0]["wind_kwh"])
+        self.assertIsNone(empty_hrs[0]["total_gen_kwh"])
+        self.assertIsNone(empty_hrs[0]["peak_load_kw"])
+
+        # 按月：当月自然日桶，总电量与当日一致
+        st_m, _, body_m = http_get(self.httpd.server_port, "/api/statistics?period=month")
+        self.assertEqual(st_m, 200)
+        month_obj = json.loads(body_m)
+        self.assertEqual(month_obj["period"], "month")
+        self.assertIn(len(month_obj["buckets"]), (28, 29, 30, 31))
+        self.assertTrue(month_obj["summary"]["has_data"])
+        self.assertAlmostEqual(month_obj["summary"]["total_gen_kwh"], day_obj["summary"]["total_gen_kwh"], places=2)
+
+        # 按年：12 个自然月桶
+        st_y, _, body_y = http_get(self.httpd.server_port, "/api/statistics?period=year")
+        self.assertEqual(st_y, 200)
+        year_obj = json.loads(body_y)
+        self.assertEqual(year_obj["period"], "year")
+        self.assertEqual(len(year_obj["buckets"]), 12)
+        self.assertTrue(year_obj["summary"]["has_data"])
+
+        # 无记录历史日期：严格返回空态 None 不造假
+        st_empty, _, body_empty = http_get(self.httpd.server_port, "/api/statistics?period=day&date=2020-01-01")
+        self.assertEqual(st_empty, 200)
+        empty_obj = json.loads(body_empty)
+        self.assertFalse(empty_obj["summary"]["has_data"])
+        self.assertIsNone(empty_obj["summary"]["total_gen_kwh"])
+        self.assertIsNone(empty_obj["summary"]["peak_load_kw"])
+
+        # CSV 导出
+        st_csv, ctype_csv, raw_csv = http_get(self.httpd.server_port, "/api/statistics?period=day&format=csv")
+        self.assertEqual(st_csv, 200)
+        self.assertIn("text/csv", ctype_csv)
+        csv_text = raw_csv.decode("utf-8-sig")
+        self.assertIn("风电(kWh)", csv_text)
+        self.assertIn("合计 / 极值", csv_text)
+
+        # 非法参数校验返回 400
+        st_bad_p, _, _ = http_get(self.httpd.server_port, "/api/statistics?period=week")
+        self.assertEqual(st_bad_p, 400)
+        st_bad_d, _, _ = http_get(self.httpd.server_port, "/api/statistics?period=day&date=invalid")
+        self.assertEqual(st_bad_d, 400)
+
+    def test_scene3d_analytics_and_comm_completeness(self):
+        # 1. 新增页面路由与离线 Three.js 静态模块均可访问且符合零 importmap 相对导入
+        for page_path, tokens in (
+            ("/scene3d", ("view-scene3d", "s3d-canvas-host", "portal-scene3d.js")),
+            ("/analytics", ("view-analytics", "an-wind-scatter", "an-h2-svg-box", "an-multi-tree")),
+        ):
+            st, _, raw = http_get(self.httpd.server_port, page_path)
+            self.assertEqual(st, 200)
+            txt = raw.decode("utf-8")
+            for tok in tokens:
+                self.assertIn(tok, txt)
+
+        for asset_path in (
+            "/static/portal-scene3d.js",
+            "/static/vendor/three/three.module.js",
+            "/static/vendor/three/addons/OrbitControls.js",
+            "/static/vendor/three/addons/CSS2DRenderer.js",
+        ):
+            st_a, _, raw_a = http_get(self.httpd.server_port, asset_path)
+            self.assertEqual(st_a, 200)
+            self.assertGreater(len(raw_a), 500)
+
+        # 2. 采样后校验 /api/analytics 与 /api/comm/completeness
+        self.httpd.service.sample_once()
+        st_an, _, body_an = http_get(self.httpd.server_port, "/api/analytics?hours=24")
+        self.assertEqual(st_an, 200)
+        an = json.loads(body_an)
+        self.assertEqual(an["hours"], 24.0)
+        self.assertGreaterEqual(len(an["wind_units"]), 1)
+        self.assertGreaterEqual(len(an["pv_units"]), 1)
+        self.assertGreaterEqual(len(an["storage_units"]), 1)
+        self.assertIn("electrolyzer", an["hydrogen"])
+        self.assertGreaterEqual(len(an["trend_catalog"]), 1)
+
+        st_cp, _, body_cp = http_get(self.httpd.server_port, "/api/comm/completeness?days=7")
+        self.assertEqual(st_cp, 200)
+        cp = json.loads(body_cp)
+        self.assertEqual(cp["days"], 7)
+        self.assertEqual(len(cp["dates"]), 7)
+        self.assertGreaterEqual(len(cp["rows"]), 1)
+        # 历史未采集日必须为 None（绝不造假）
+        self.assertIsNone(cp["rows"][0]["cells"][0]["pct"])
+
 
 if __name__ == "__main__":
     unittest.main()

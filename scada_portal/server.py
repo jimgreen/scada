@@ -277,7 +277,7 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
 
         try:
             # 静态页面与前端资源
-            if path in {"/", "/index.html", "/cockpit", "/dispatch", "/energy-flow", "/powerflow", "/devices", "/alarms", "/comm", "/logs"}:
+            if path in {"/", "/index.html", "/cockpit", "/dispatch", "/energy-flow", "/scene3d", "/statistics", "/analytics", "/powerflow", "/devices", "/alarms", "/comm", "/logs"}:
                 return self._serve_file(STATIC_DIR / "index.html")
             if path.startswith("/static/"):
                 rel = path.removeprefix("/static/")
@@ -311,6 +311,29 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 return self._json(200, self.service.get_polar_cockpit(hours=hours))
             if path == "/api/energy-flow":
                 return self._json(200, self.service.get_energy_flow())
+            if path == "/api/statistics":
+                period = (query.get("period") or "day").strip().lower()
+                date_str = query.get("date")
+                fmt = (query.get("format") or "json").strip().lower()
+                ctype, data = self.service.get_station_statistics(
+                    period=period,
+                    date_str=date_str,
+                    fmt=fmt,
+                )
+                if isinstance(data, dict):
+                    return self._json(200, data)
+                extra_headers = {}
+                if fmt == "csv":
+                    safe_tag = (date_str or period).replace("/", "-").replace("\\", "-")
+                    fname = f"scada-stats-{period}-{safe_tag}.csv"
+                    extra_headers["Content-Disposition"] = f'attachment; filename="{fname}"'
+                return self._send_bytes(200, ctype, data, extra_headers)
+            if path == "/api/analytics":
+                hours = _parse_float(query.get("hours"), "hours", default=24.0)
+                return self._json(200, self.service.get_analytics_snapshot(hours=hours))
+            if path == "/api/comm/completeness":
+                days = _parse_int(query.get("days"), "days", default=14, min_val=3, max_val=30)
+                return self._json(200, self.service.get_comm_completeness(days=days))
             if path == "/api/svg":
                 if not self.service.svg_path.is_file():
                     raise FileNotFoundError(f"未找到潮流图 SVG 文件：{self.service.svg_path}")
@@ -381,6 +404,12 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                     fname = f"scada-daily-report-{date_str or 'today'}.csv"
                     extra_headers["Content-Disposition"] = f'attachment; filename="{fname}"'
                 return self._send_bytes(200, ctype, data, extra_headers)
+            if path == "/api/analytics":
+                hours = _parse_float(query.get("hours"), "hours", default=24.0)
+                return self._json(200, self.service.get_analytics_snapshot(hours=hours))
+            if path == "/api/comm/completeness":
+                days = _parse_int(query.get("days"), "days", default=14, min_val=3, max_val=30)
+                return self._json(200, self.service.get_comm_completeness(days=days))
             if path == "/api/alarms/history":
                 limit_val = _parse_int(query.get("limit"), "limit", default=300, min_val=10, max_val=1000)
                 return self._json(200, self.service.get_alarm_history(
