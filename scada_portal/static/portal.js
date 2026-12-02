@@ -71,13 +71,15 @@
     // 全站日/月/年统计报表状态
     stPeriod: "day", // "day" | "month" | "year"
     stAnchor: "", // "YYYY-MM-DD" | "YYYY-MM" | "YYYY"
-    stMode: "energy", // "energy" | "sources" | "peak"
+    stMode: "energy", // "energy" | "sources" | "peak" | "sankey"
+    stCompareYoy: false,
     stData: null,
     stHidden: new Set(),
     stHoverIdx: -1,
     stSelectedIdx: -1,
     stPlotMeta: null,
-    stLoading: false,
+    stReqSeq: 0,
+    stAbortCtrl: null,
     // 3D 站区与专项分析状态
     s3dCtrl: null,
     s3dZone: null,
@@ -2783,7 +2785,7 @@
                   : "is-offline";
                 const faultHint = lk.fault_devices?.length ? ` · 异常 ${lk.fault_devices.length}` : "";
                 return (
-                  `<div class="comm-topo-card ${onlineCls}">` +
+                  `<div class="comm-topo-card ${onlineCls} is-clickable" data-comm-rtu="${lk.rtu_id}" title="${esc(tr("点击查看该 RTU 四遥测点"))}">` +
                   `<div class="comm-topo-top"><strong>RTU ${lk.rtu_id} · ${esc(lk.rtu_name)}</strong><span>${lk.health_pct}%</span></div>` +
                   `<div class="muted">${esc(lk.channel_type)} · ${lk.device_count} 台设备${faultHint}</div>` +
                   `<div class="comm-topo-bar"><i style="width:${Math.max(0, Math.min(100, Number(lk.health_pct || 0)))}%"></i></div>` +
@@ -2792,6 +2794,25 @@
               }).join("")
             : '<span class="muted">暂无链路</span>') +
           `</div>`;
+        topoEl.querySelectorAll("[data-comm-rtu]").forEach((card) => {
+          card.addEventListener("click", () => {
+            const rtuId = card.dataset.commRtu;
+            state.commTab = "points";
+            state.commPointOffset = 0;
+            const rtuSel = $("#comm-rtu-filter");
+            if (rtuSel && rtuId) rtuSel.value = rtuId;
+            $$("#comm-tabs .tab-btn").forEach((b) => {
+              const active = b.dataset.commTab === "points";
+              b.classList.toggle("active", active);
+              b.setAttribute("aria-selected", active ? "true" : "false");
+            });
+            if ($("#comm-overview-panel")) $("#comm-overview-panel").hidden = true;
+            if ($("#comm-completeness-panel")) $("#comm-completeness-panel").hidden = true;
+            if ($("#comm-points-panel")) $("#comm-points-panel").hidden = false;
+            if ($("#comm-point-filters")) $("#comm-point-filters").hidden = false;
+            loadComm().catch(() => {});
+          });
+        });
       }
       const channels = chRes.items || [];
       if ($("#comm-rtus-count")) $("#comm-rtus-count").textContent = String(rtus.length);
@@ -5382,6 +5403,38 @@
     setTxt("#st-k-peak", s.peak_load_kw != null ? `${fmtNum(s.peak_load_kw, 1)} kW` : "—");
     setTxt("#st-k-soc", s.avg_storage_soc != null ? `${fmtNum(s.avg_storage_soc, 1)}%` : "—");
     setTxt("#st-k-valid", `${s.valid_buckets ?? 0} / ${s.total_buckets ?? 0}`);
+
+    const yoyWrap = $("#st-k-yoy-wrap");
+    const yoyEl = $("#st-k-yoy");
+    const yoy = data?.yoy;
+    if (yoyWrap && yoyEl) {
+      if (state.stCompareYoy && yoy?.enabled) {
+        yoyWrap.hidden = false;
+        if (!yoy.has_data) {
+          yoyEl.className = "st-yoy-none";
+          yoyEl.textContent = tr("去年同期无记录");
+          yoyEl.title = `${tr("对比期")}：${yoy.prev_label || "—"}`;
+        } else {
+          const genPct = yoy.delta?.total_gen_pct;
+          const ldPct = yoy.delta?.total_load_pct;
+          const grDiff = yoy.delta?.green_ratio_diff;
+          if (genPct == null) {
+            yoyEl.className = "st-yoy-none";
+            yoyEl.textContent = "—";
+          } else {
+            const fmtDelta = (v, unit = "%") => `${Number(v) > 0 ? "+" : ""}${fmtNum(v, 1)}${unit}`;
+            yoyEl.className = Number(genPct) >= 0 ? "st-yoy-up" : "st-yoy-down";
+            const parts = [`${tr("发电")} ${fmtDelta(genPct)}`];
+            if (ldPct != null) parts.push(`${tr("用电")} ${fmtDelta(ldPct)}`);
+            if (grDiff != null) parts.push(`${tr("绿电")} ${fmtDelta(grDiff, "pp")}`);
+            yoyEl.textContent = parts.join(" · ");
+            yoyEl.title = `${tr("去年同期")} (${yoy.prev_label}): ${tr("发电")} ${stFormatEnergy(yoy.prev_summary?.total_gen_kwh)} / ${tr("用电")} ${stFormatEnergy(yoy.prev_summary?.total_load_kwh)}`;
+          }
+        }
+      } else {
+        yoyWrap.hidden = true;
+      }
+    }
   }
 
   function renderStatisticsLegend() {
@@ -5393,6 +5446,9 @@
       return;
     }
     const list = ST_MODE_SERIES[mode] || [];
+    const yoyTag = (state.stCompareYoy && state.stData?.yoy?.has_data && (mode === "energy" || mode === "sources"))
+      ? `<span class="st-leg-btn is-static" title="${esc(state.stData.yoy.prev_label || "")}"><span class="st-leg-swatch is-line is-dashed" style="background:#C084FC"></span><span>${esc(tr("去年同期总发电"))}</span></span>`
+      : "";
     legEl.innerHTML = list.map((item) => {
       const hKey = `${mode}:${item.key}`;
       const hidden = state.stHidden.has(hKey);
@@ -5400,7 +5456,7 @@
       return `<button type="button" class="st-leg-btn${hidden ? " is-hidden" : ""}" data-st-series="${esc(item.key)}">`
         + `<span class="${swCls}" style="background:${item.color}"></span>`
         + `<span>${esc(tr(item.label))}</span></button>`;
-    }).join("");
+    }).join("") + yoyTag;
     legEl.querySelectorAll(".st-leg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const hKey = `${state.stMode}:${btn.dataset.stSeries}`;
@@ -5595,6 +5651,14 @@
         if (v != null && Number(v) > maxLeft) maxLeft = Number(v);
       }
     }
+    const yoyPrevBuckets = (state.stCompareYoy && data?.yoy?.has_data && (mode === "energy" || mode === "sources"))
+      ? (data.yoy.prev_buckets || [])
+      : [];
+    for (const pb of yoyPrevBuckets) {
+      if (pb?.has_data && pb.total_gen_kwh != null && Number(pb.total_gen_kwh) > maxLeft) {
+        maxLeft = Number(pb.total_gen_kwh);
+      }
+    }
     if (maxLeft <= 0) maxLeft = 10;
     // 取整漂亮上限
     const mag = Math.pow(10, Math.floor(Math.log10(maxLeft)));
@@ -5726,6 +5790,30 @@
     };
     drawLines(lineLeftSeries, yLeft);
     if (hasRightAxis) drawLines(lineRightSeries, yRight);
+
+    // 跨年同期对比：叠加去年同期总发电紫色虚线（空时段断线留白）
+    if (yoyPrevBuckets.length) {
+      ctx.save();
+      ctx.strokeStyle = "#C084FC";
+      ctx.fillStyle = "#C084FC";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      let drawing = false;
+      for (let i = 0; i < Math.min(n, yoyPrevBuckets.length); i += 1) {
+        const pb = yoyPrevBuckets[i];
+        const raw = pb?.has_data ? pb.total_gen_kwh : null;
+        if (raw == null || !Number.isFinite(Number(raw))) {
+          if (drawing) { ctx.stroke(); drawing = false; }
+          continue;
+        }
+        const px = xCenter(i);
+        const py = yLeft(Number(raw));
+        if (!drawing) { ctx.beginPath(); ctx.moveTo(px, py); drawing = true; }
+        else { ctx.lineTo(px, py); }
+      }
+      if (drawing) ctx.stroke();
+      ctx.restore();
+    }
 
     // X 轴标签（自动避让防重叠）
     ctx.fillStyle = cText;
@@ -5891,17 +5979,22 @@
   }
 
   async function loadStatisticsView() {
-    if (state.stLoading) return;
     if (!state.stAnchor) state.stAnchor = stDefaultAnchor(state.stPeriod);
-    state.stLoading = true;
+    const reqId = ++state.stReqSeq;
+    try { state.stAbortCtrl?.abort(); } catch (_) {}
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    state.stAbortCtrl = ctrl;
     try {
       const qs = new URLSearchParams({ period: state.stPeriod, date: state.stAnchor });
-      const data = await api(`/api/statistics?${qs.toString()}`);
+      if (state.stCompareYoy) qs.set("compare", "prev_year");
+      const data = await api(`/api/statistics?${qs.toString()}`, ctrl ? { signal: ctrl.signal } : {});
+      if (reqId !== state.stReqSeq) return;
       state.stData = data;
       state.stAnchor = data.anchor;
       renderStatisticsView();
-    } finally {
-      state.stLoading = false;
+    } catch (err) {
+      if (err?.name === "AbortError" || reqId !== state.stReqSeq) return;
+      throw err;
     }
   }
 
@@ -5993,13 +6086,89 @@
       loadStatisticsView();
     });
 
+    $("#st-compare-yoy")?.addEventListener("change", (e) => {
+      state.stCompareYoy = Boolean(e.target.checked);
+      loadStatisticsView();
+    });
+
     $("#st-export-csv")?.addEventListener("click", () => {
       const qs = new URLSearchParams({
         period: state.stPeriod,
         date: state.stAnchor || stDefaultAnchor(state.stPeriod),
         format: "csv",
       });
+      if (state.stCompareYoy) qs.set("compare", "prev_year");
       location.href = `/api/statistics?${qs.toString()}`;
+    });
+
+    // 自动化与手动月度运行报表归档弹窗
+    const maDlg = $("#monthly-archive-dialog");
+    const renderMonthlyArchives = (res) => {
+      const sel = $("#ma-month-select");
+      const tbody = $("#ma-tbody");
+      const months = res?.available_months || [];
+      if (sel) {
+        const cur = sel.value;
+        sel.innerHTML = months.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+        if (cur && months.includes(cur)) sel.value = cur;
+      }
+      const list = res?.archives || [];
+      if (!tbody) return;
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="ma-empty">${esc(tr("暂无已归档月报，可选择月份立即归档"))}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map((it) => {
+        const m = encodeURIComponent(it.month_key);
+        const tag = it.auto_generated ? tr("自动") : tr("手动");
+        const compTxt = it.completeness_pct != null ? `${fmtNum(it.completeness_pct, 1)}% (${it.valid_days ?? 0}d)` : `${it.valid_days ?? 0}d`;
+        return `<tr>`
+          + `<td class="mono">${esc(it.month_key)}</td>`
+          + `<td>${esc(tag)}</td>`
+          + `<td class="num">${stFormatEnergy(it.total_gen_kwh)}</td>`
+          + `<td class="num">${stFormatEnergy(it.total_load_kwh)}</td>`
+          + `<td class="num">${it.green_ratio_pct != null ? `${fmtNum(it.green_ratio_pct, 1)}%` : "—"}</td>`
+          + `<td class="num">${esc(compTxt)}</td>`
+          + `<td class="num">${it.alarm_count ?? 0}</td>`
+          + `<td><span class="ma-ops">`
+          + `<a href="/api/reports/monthly/download?month=${m}&format=html&inline=1" target="_blank" rel="noopener">${esc(tr("预览"))}</a>`
+          + `<a href="/api/reports/monthly/download?month=${m}&format=html" download>${esc("A4 HTML")}</a>`
+          + `<a href="/api/reports/monthly/download?month=${m}&format=csv" download>${esc("CSV")}</a>`
+          + `</span></td></tr>`;
+      }).join("");
+    };
+    const refreshMonthlyArchives = async () => {
+      const stEl = $("#ma-status");
+      if (stEl) stEl.textContent = tr("读取中…");
+      try {
+        const res = await api("/api/reports/monthly");
+        renderMonthlyArchives(res);
+        if (stEl) stEl.textContent = `${tr("已归档")} ${(res.archives || []).length}`;
+      } catch (err) {
+        if (stEl) stEl.textContent = err.message || tr("加载失败");
+      }
+    };
+    $("#st-monthly-btn")?.addEventListener("click", () => {
+      if (maDlg && !maDlg.open) maDlg.showModal();
+      refreshMonthlyArchives();
+    });
+    $("#ma-close")?.addEventListener("click", () => maDlg?.close());
+    $("#ma-generate-btn")?.addEventListener("click", async () => {
+      const month = $("#ma-month-select")?.value;
+      const stEl = $("#ma-status");
+      const btn = $("#ma-generate-btn");
+      if (!month) return;
+      if (btn) btn.disabled = true;
+      if (stEl) stEl.textContent = tr("正在归档…");
+      try {
+        await apiPost("/api/reports/monthly/archive", { month });
+        await refreshMonthlyArchives();
+        if (stEl) stEl.textContent = `${month} ${tr("归档完成")}`;
+      } catch (err) {
+        if (stEl) stEl.textContent = err.message || tr("归档失败");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
 
     const wrap = $("#st-canvas-wrap");
@@ -6189,13 +6358,25 @@
     $$("#s3d-ins-body [data-s3d-dev]").forEach((rowEl) => {
       rowEl.addEventListener("click", async () => {
         const targetId = rowEl.dataset.s3dDev;
-        switchView("devices");
-        await loadDevices();
-        const found = (state.devItems || []).find((d) => d.dev_id === targetId);
-        if (found) selectDevice(found);
+        if (!targetId) return;
+        await jumpToDeviceById(targetId);
       });
     });
     panel.hidden = false;
+  }
+
+  async function jumpToDeviceById(targetId) {
+    if (!targetId) return;
+    let found = (state.devItems || []).find((d) => d.dev_id === targetId);
+    if (!found) {
+      const res = await api("/api/devices").catch(() => null);
+      if (res?.items) {
+        found = res.items.find((d) => d.dev_id === targetId);
+      }
+    }
+    if (found?.category) state.devCategory = found.category;
+    state.devSelected = targetId;
+    switchView("devices");
   }
 
   async function loadScene3DData() {
@@ -6266,7 +6447,7 @@
   })();
 
   // ==================== 8. 专项分析（源荷特性 / 储能与氢能 / 多测点小多图） ====================
-  function drawAnalyticsScatterSvg(container, { points, nowPt, xLabel, yLabel, color }) {
+  function drawAnalyticsScatterSvg(container, { points, nowPt, theoryCurve, xLabel, yLabel, color }) {
     if (!container) return;
     if (!points || !points.length) {
       container.innerHTML = `<div class="st-empty">${esc(tr("暂无实测历史散点"))}</div>`;
@@ -6280,6 +6461,11 @@
     const padB = 28;
     const xs = points.map((p) => p[0]).concat(nowPt ? [nowPt[0]] : []);
     const ys = points.map((p) => p[1]).concat(nowPt ? [nowPt[1]] : []);
+    if (Array.isArray(theoryCurve) && theoryCurve.length) {
+      for (const tp of theoryCurve) {
+        if (tp[0] <= Math.max(...xs, 12) * 1.15) ys.push(tp[1]);
+      }
+    }
     let xMin = Math.min(0, ...xs);
     let xMax = Math.max(...xs, 1);
     let yMin = Math.min(0, ...ys);
@@ -6303,16 +6489,38 @@
       const px = X(xv);
       grid += `<text x="${px.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="var(--text-secondary)" font-size="10.5" font-family="var(--font-mono)">${fmtNum(xv, xMax < 20 ? 1 : 0)}</text>`;
     }
+    let theoryPath = "";
+    if (Array.isArray(theoryCurve) && theoryCurve.length >= 2) {
+      const clipped = theoryCurve.filter((tp) => tp[0] >= xMin && tp[0] <= xMax);
+      if (clipped.length >= 2) {
+        const dStr = clipped.map((tp, idx) => `${idx === 0 ? "M" : "L"}${X(tp[0]).toFixed(1)},${Y(tp[1]).toFixed(1)}`).join(" ");
+        theoryPath = `<path d="${dStr}" fill="none" stroke="var(--warn)" stroke-width="1.6" stroke-dasharray="5 3" stroke-opacity="0.88"/>`;
+      }
+    }
     const dots = points.map(([xv, yv]) => `<circle cx="${X(xv).toFixed(1)}" cy="${Y(yv).toFixed(1)}" r="2.6" fill="${color}" fill-opacity="0.58"/>`).join("");
     const nowCircle = nowPt
       ? `<circle cx="${X(nowPt[0]).toFixed(1)}" cy="${Y(nowPt[1]).toFixed(1)}" r="5.5" fill="none" stroke="var(--text-primary)" stroke-width="2"/><circle cx="${X(nowPt[0]).toFixed(1)}" cy="${Y(nowPt[1]).toFixed(1)}" r="2.5" fill="${color}"/>`
       : "";
 
+    let legendSvg = "";
+    if (theoryPath) {
+      const lx = W - padR - 142;
+      legendSvg = `<g font-size="10" fill="var(--text-secondary)">`
+        + `<circle cx="${lx}" cy="8" r="2.8" fill="${color}" fill-opacity="0.8"/>`
+        + `<text x="${lx + 6}" y="11">${esc(tr("实测"))}</text>`
+        + `<line x1="${lx + 38}" x2="${lx + 54}" y1="8" y2="8" stroke="var(--warn)" stroke-width="1.6" stroke-dasharray="4 2"/>`
+        + `<text x="${lx + 58}" y="11">${esc(tr("理论基准"))}</text>`
+        + `<circle cx="${lx + 108}" cy="8" r="3.4" fill="none" stroke="var(--text-primary)" stroke-width="1.4"/>`
+        + `<text x="${lx + 114}" y="11">${esc(tr("当前"))}</text>`
+        + `</g>`;
+    }
+
     container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`
       + grid
       + `<text x="${padL + 4}" y="11" fill="var(--text-secondary)" font-size="10.5">${esc(yLabel)}</text>`
+      + legendSvg
       + `<text x="${W - padR}" y="${H - 2}" text-anchor="end" fill="var(--text-secondary)" font-size="10.5">${esc(xLabel)}</text>`
-      + dots + nowCircle + `</svg>`;
+      + theoryPath + dots + nowCircle + `</svg>`;
   }
 
   function renderHydrogenProcessSvg(h2) {
@@ -6674,6 +6882,7 @@
       drawAnalyticsScatterSvg($("#an-wind-scatter"), {
         points: ws.points || [],
         nowPt: ws.now,
+        theoryCurve: ws.theory_curve || [],
         xLabel: `${tr("风速")} (m/s)`,
         yLabel: `${tr("风电出力")} (kW)`,
         color: "#38BDF8",
@@ -6690,17 +6899,43 @@
         ...(data.pv_units || []).map((u) => ({ ...u, color: "#FBBF24" })),
       ];
       const maxP = Math.max(1, ...allUnits.map((u) => Math.abs(Number(u.p_kw || 0))));
-      if ($("#an-units-meta")) $("#an-units-meta").textContent = `${(data.wind_units || []).length} ${tr("风")} / ${(data.pv_units || []).length} ${tr("光")}`;
+      const degSum = data.wind_degradation?.summary || {};
+      const degUnitsById = new Map((data.wind_degradation?.units || []).map((x) => [x.dev_id, x]));
+      if ($("#an-units-meta")) {
+        const baseMeta = `${(data.wind_units || []).length} ${tr("风")} / ${(data.pv_units || []).length} ${tr("光")}`;
+        const prPart = degSum.avg_pr_pct != null ? ` · PR ${fmtNum(degSum.avg_pr_pct, 1)}%` : "";
+        const hPart = degSum.health_label ? ` · ${tr(degSum.health_label)}` : "";
+        $("#an-units-meta").textContent = `${baseMeta}${prPart}${hPart}`;
+      }
       const uGrid = $("#an-units-grid");
       if (uGrid) {
         uGrid.innerHTML = allUnits.map((u) => {
           const pct = u.p_kw != null ? Math.min(100, (Math.max(0, u.p_kw) / maxP) * 100) : 0;
-          return `<div class="an-unit-row">`
+          let degBadge = "";
+          const du = degUnitsById.get(u.dev_id);
+          if (u.degradation_level) {
+            const lvl = u.degradation_level;
+            const lbl = lvl === "alert"
+              ? `${tr("劣化")} -${fmtNum(u.degradation_pct, 0)}%`
+              : (lvl === "watch"
+                ? `${tr("关注")} -${fmtNum(u.degradation_pct, 0)}%`
+                : (lvl === "normal" ? `${tr("正常")} ${u.performance_ratio_pct != null ? `${fmtNum(u.performance_ratio_pct, 0)}%` : ""}`.trim() : "—"));
+            const tip = du && du.expected_avg_kw != null
+              ? `${tr("实测均值")} ${fmtNum(du.actual_avg_kw, 2)} kW / ${tr("理论参考")} ${fmtNum(du.expected_avg_kw, 2)} kW · PR ${fmtNum(du.performance_ratio_pct, 1)}% (${du.sample_count}m)`
+              : tr("样本不足");
+            degBadge = `<span class="an-deg-tag ${esc(lvl)}" title="${esc(tip)}">${esc(lbl)}</span>`;
+          }
+          return `<div class="an-unit-row is-clickable" data-an-dev="${esc(u.dev_id || "")}" title="${esc(tr("点击定位到设备图"))}">`
             + `<span class="an-unit-name" title="${esc(u.name)}">${esc(u.name)}</span>`
             + `<div class="an-unit-track"><div class="an-unit-fill" style="width:${pct.toFixed(1)}%;background:${u.color}"></div></div>`
             + `<span class="an-unit-val">${u.p_kw != null ? `${fmtNum(u.p_kw, 1)} kW` : "—"}</span>`
+            + degBadge
             + `</div>`;
         }).join("");
+        uGrid.querySelectorAll("[data-an-dev]").forEach((row) => {
+          if (!row.dataset.anDev) return;
+          row.addEventListener("click", () => jumpToDeviceById(row.dataset.anDev));
+        });
       }
     } else if (state.anTab === "storage") {
       const units = data.storage_units || [];
@@ -6716,7 +6951,7 @@
         bList.innerHTML = units.map((u) => {
           const pct = u.soc_pct != null ? Math.max(0, Math.min(100, u.soc_pct)) : 0;
           const barCol = pct < 25 ? "var(--danger)" : (pct < 45 ? "var(--warn)" : "var(--ok)");
-          return `<div class="an-bess-row">`
+          return `<div class="an-bess-row is-clickable" data-an-dev="${esc(u.dev_id || "")}" title="${esc(tr("点击定位到设备图"))}">`
             + `<span class="an-unit-name" title="${esc(u.name)}">${esc(u.name)}</span>`
             + `<span class="an-bus-tag">${esc(u.bus)}</span>`
             + `<div class="an-unit-track"><div class="an-unit-fill" style="width:${pct.toFixed(1)}%;background:${barCol}"></div></div>`
@@ -6724,6 +6959,10 @@
             + `<span class="an-bess-p">${u.p_kw != null ? `${u.p_kw > 0 ? "+" : ""}${fmtNum(u.p_kw, 1)} kW` : "—"}</span>`
             + `</div>`;
         }).join("");
+        bList.querySelectorAll("[data-an-dev]").forEach((row) => {
+          if (!row.dataset.anDev) return;
+          row.addEventListener("click", () => jumpToDeviceById(row.dataset.anDev));
+        });
       }
       const tk = data.hydrogen?.tank || {};
       if ($("#an-h2-meta")) {
@@ -6873,7 +7112,7 @@
     }
   }
 
-  // 全局高频工程快捷键：1-6 切换视图，/ 聚焦搜索框，Esc 关闭潮流图悬浮框
+  // 全局高频工程快捷键：0-9 切换视图，/ 聚焦搜索框，R 手动刷新，Esc 关闭浮窗（弹窗打开时禁止穿透）
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") {
@@ -6882,20 +7121,28 @@
       if (drawer && !drawer.hidden) drawer.hidden = true;
       return;
     }
+    if (document.querySelector("dialog[open]")) return;
     const tag = (e.target?.tagName || "").toUpperCase();
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
     if (e.key === "/") {
+      if (e.defaultPrevented) return;
       const searchSel = state.view === "powerflow" ? "#pf-search"
         : state.view === "devices" ? "#dev-search"
           : state.view === "alarms" ? "#alarm-search"
             : state.view === "comm" ? "#comm-point-search"
-              : state.view === "logs" ? "#log-keyword" : null;
+              : state.view === "logs" ? "#log-keyword"
+                : state.view === "analytics" ? "#an-multi-filter" : null;
       const input = searchSel ? $(searchSel) : null;
       if (input) {
         e.preventDefault();
         input.focus();
         input.select?.();
       }
+      return;
+    }
+    if (e.key === "r" || e.key === "R") {
+      e.preventDefault();
+      refreshCurrentView();
       return;
     }
     const keyViewMap = { "1": "home", "2": "cockpit", "3": "dispatch", "4": "energyflow", "5": "powerflow", "6": "devices", "7": "alarms", "8": "comm", "9": "logs", "0": "statistics" };
@@ -7189,12 +7436,17 @@
     syncAllWeatherBadges();
   });
 
-  // 监听主题切换与窗口缩放，实时同步 SVG 和日曲线配色与尺寸
+  // 监听主题切换与窗口缩放，按当前视图按需同步 SVG、离屏曲线缓存与配色
   new MutationObserver(() => {
-    applySvgThemeColors();
-    if (state.pfData?.flows) updatePowerflowArrowsData(state.pfData.flows);
-    renderTrendChips();
-    drawTrendChart();
+    window.ScadaCharts?.clearCache?.();
+    if (state.view === "powerflow") {
+      applySvgThemeColors();
+      if (state.pfData?.flows) updatePowerflowArrowsData(state.pfData.flows);
+    }
+    if (state.view === "devices") {
+      renderTrendChips();
+      drawTrendChart();
+    }
     if (state.view === "cockpit") drawCockpitCharts();
     if (state.view === "dispatch") drawDispatchCharts();
     if (state.view === "statistics") drawStatisticsChart();
@@ -7206,6 +7458,7 @@
       stopPowerflowAnimation();
       state.s3dCtrl?.setActive(false);
     } else {
+      sseClient?.ensureStarted?.();
       if (state.view === "powerflow" && state.pfShowArrows) startPowerflowAnimation();
       if (state.view === "scene3d") state.s3dCtrl?.setActive(true);
     }
@@ -7478,10 +7731,22 @@
     if (!dlg || typeof dlg.showModal !== "function") return;
     const errEl = $("#wx-error");
     if (errEl) errEl.hidden = true;
+    // 立即打开弹窗避免弱网点击无响应
+    if (!dlg.open) dlg.showModal();
     try {
       const res = await api("/api/weather");
       const eff = res.effective || {};
       const prof = res.profile || {};
+      const cov = res.measured?.sensor_coverage || {};
+      const covPill = $("#wx-cov-pill");
+      if (covPill) {
+        const online = cov.online_fields ?? eff.measured_count ?? 0;
+        const total = cov.total_fields ?? eff.total_fields ?? 6;
+        covPill.className = `wx-cov-pill${eff.full_auto_measured ? " is-full" : ""}`;
+        covPill.textContent = eff.full_auto_measured
+          ? `${tr("全量自动实测")} ${online}/${total}`
+          : `${tr("实测")} ${online}/${total}`;
+      }
       const mode = prof.mode || eff.mode || "measured";
       wxDialogState = {
         mode,
@@ -7506,7 +7771,6 @@
         errEl.hidden = false;
       }
     }
-    if (!dlg.open) dlg.showModal();
     if (focusId) {
       const targetEl = $("#" + focusId);
       if (targetEl && typeof targetEl.focus === "function") {
@@ -7581,10 +7845,15 @@
       if ($("#" + sp.numId)) $("#" + sp.numId).value = e.target.value;
       markWxFieldEdited(sp.key, Number(e.target.value));
     });
-    $("#" + sp.numId)?.addEventListener("input", (e) => {
-      const raw = e.target.value;
-      setWxNumeric(sp.numId, sp.rngId, raw);
+    $("#" + sp.numId)?.addEventListener("input", () => {
+      // 输入过程中绝不回写聚焦输入框，确保负温（-25）与小数（10.5）输入顺畅，仅单向同步滑块与预览
       const num = readOptNum(sp.numId);
+      const rng = $("#" + sp.rngId);
+      if (rng && num !== null) {
+        const lo = Number(rng.min);
+        const hi = Number(rng.max);
+        rng.value = String(Math.max(lo, Math.min(hi, num)));
+      }
       markWxFieldEdited(sp.key, num);
     });
   });

@@ -279,6 +279,29 @@ def ensure_extended_history_schema(conn: sqlite3.Connection) -> None:
         """
     )
 
+    # 7. 自动化与手动月度运行报表归档索引表（永久保留，记录磁盘 A4 HTML / CSV 归档路径与核心指标）
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS monthly_report_archives (
+            month_key TEXT PRIMARY KEY,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            auto_generated INTEGER NOT NULL DEFAULT 0,
+            total_gen_kwh REAL,
+            total_load_kwh REAL,
+            renewable_kwh REAL,
+            green_ratio_pct REAL,
+            diesel_saved_t REAL,
+            valid_days INTEGER NOT NULL DEFAULT 0,
+            completeness_pct REAL,
+            alarm_count INTEGER NOT NULL DEFAULT 0,
+            html_path TEXT NOT NULL DEFAULT '',
+            csv_path TEXT NOT NULL DEFAULT '',
+            summary_json TEXT NOT NULL DEFAULT '{}'
+        )
+        """
+    )
+
 
 def upsert_minute_rollup(
     conn: sqlite3.Connection,
@@ -333,8 +356,16 @@ def prune_history_samples(
         (raw_cutoff, int(batch_limit)),
     )
     cur_roll = conn.execute(
-        "DELETE FROM device_minute_rollup WHERE bucket_ms < ?",
-        (rollup_cutoff,),
+        """
+        DELETE FROM device_minute_rollup
+        WHERE (table_name, idx, metric, bucket_ms) IN (
+            SELECT table_name, idx, metric, bucket_ms
+            FROM device_minute_rollup
+            WHERE bucket_ms < ?
+            LIMIT ?
+        )
+        """,
+        (rollup_cutoff, int(batch_limit)),
     )
     return {
         "raw_deleted": max(0, int(cur_raw.rowcount or 0)),

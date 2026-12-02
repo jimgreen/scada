@@ -23,6 +23,10 @@
   if (jumpPortalNode) {
     jumpPortalNode.href = portalUrl;
   }
+  const jumpManualLink = $('#jump-manual-link');
+  if (jumpManualLink) {
+    jumpManualLink.href = portalUrl + 'manual';
+  }
   // 与 scada_portal 对齐默认科幻主题（若用户未手动选过主题）
   try {
     if (!localStorage.getItem('scada_ui_theme')) {

@@ -1,6 +1,6 @@
 """南极秦岭站综合能量管理系统（SCADA）软件说明书构建工具。
 
-将 docs/manual_shots/*.jpg（20 张全功能实景图 + 30 张示例教学逐步骤实景图，共 50 张）
+将 docs/manual_shots/*.jpg（20 张全功能实景图 + 31 张示例教学逐步骤实景图，共 51 张）
 以 Base64 Data URI 离线内嵌，生成两份完全自包含的正式文档至 docs/ 目录：
 1. docs/scada_software_manual.html  —— 独立离线 HTML（支持在线阅读、侧栏目录与直接下载）
 2. docs/scada_software_manual.pdf   —— 基于本机 Chrome/Edge 无头打印生成的 A4 矢量 PDF
@@ -87,9 +87,9 @@ def build_labs_html() -> str:
     labs = [
         render_lab_section(
             lab_id="lab-1",
-            title="示例 1：按年 → 按月 → 按日逐层查电量，再切桑基图并导出报表",
-            tag="统计对账 · 4 步",
-            intro="月底或年底要做发电量台账，想先看全年大盘，再一层层点进去查具体某天每小时发了多少电、用在哪了，按下面 4 步走就行。",
+            title="示例 1：年/月/日逐层查电量、跨年同期对比、桑基流向与月报归档",
+            tag="统计归档 · 5 步",
+            intro="月底或年底要做发电量台账，想先看全年大盘，再一层层点进去查具体某天每小时发了多少电、对比去年同期涨跌，最后把整月 A4 运行归档报表存下来，按下面 5 步走就行。",
             steps=[
                 (
                     "进入统计报表，先看「按年」全年柱状图",
@@ -115,8 +115,14 @@ def build_labs_html() -> str:
                     "lab1_s4_sankey_csv.jpg",
                     "图 5-4（第 4 步）切换「能流桑基」核对去向，并从右上角「导出 CSV」导出台账",
                 ),
+                (
+                    "勾「同期对比」看跨年涨跌，点「月报归档」一键预览与下载 A4 月报",
+                    "勾上工具栏 <strong>「同期对比」</strong>，指标条立即给出去年同期发电/用电/绿电同比涨跌（无去年数据时明确显示「去年同期无记录」），图表叠加去年同期总发电紫色虚线；点击 <strong>「月报归档」</strong> 打开归档管理窗，可查看系统自动归档的已完结历史月，也可手动选择任意月份「立即归档」，直接在线预览或下载 A4 打印版 HTML 与 CSV。",
+                    "lab1_s5_monthly_archive.jpg",
+                    "图 5-5（第 5 步）开启跨年同期对比，并在「月度运行报表归档」弹窗中一键归档与下载 A4 月报",
+                ),
             ],
-            expect="年、月、日三层加起来的电量总账完全一致；没数据的时段干干净净显示 <code>—</code>；导出的 CSV 打开不乱码，最底行自带合计和极值。",
+            expect="年、月、日三层总账完全一致；跨年同期无数据时不造假；月报归档弹窗准确列出总发电、总用电、完整率与历史告警数，并支持一键预览/下载 A4 HTML 与 CSV。",
         ),
         render_lab_section(
             lab_id="lab-2",
@@ -1061,8 +1067,8 @@ def build_manual_html() -> str:
       <a class="sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
       <a class="sub" href="#sec-4-3">4.3 设备控制（下发与定义）</a>
       <a class="sub" href="#sec-4-4">4.4 日志 / 诊断 / 采样管理</a>
-      <a href="#sec-5">5. 手把手示例教学（8 讲 · 30 步全配图）</a>
-      <a class="sub" href="#lab-1">示例 1：年/月/日下钻与桑基导出</a>
+      <a href="#sec-5">5. 手把手示例教学（8 讲 · 31 步全配图）</a>
+      <a class="sub" href="#lab-1">示例 1：年/月/日下钻、同期对比与月报归档</a>
       <a class="sub" href="#lab-2">示例 2：气象单字段补录与暴雪推演</a>
       <a class="sub" href="#lab-3">示例 3：潮流微趋势、改限与曲线对比</a>
       <a class="sub" href="#lab-4">示例 4：3D 极夜、氢储与小多图联动</a>
@@ -1089,7 +1095,7 @@ def build_manual_html() -> str:
           <div class="m-cover-main">
             <div class="m-cover-kicker">南极秦岭站综合能源微电网监控与运维平台</div>
             <h1>南极秦岭站综合能量管理系统（SCADA）<br/>软件使用说明书</h1>
-            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与工程工作台 8 大模块逐项图解，以及 8 个高频场景共 30 步全配图手把手实战教学（全书内嵌 50 张真机实景截图）。</p>
+            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与工程工作台 8 大模块逐项图解，以及 8 个高频场景共 31 步全配图手把手实战教学（全书内嵌 51 张真机实景截图）。</p>
             <div class="m-meta-grid">
               <div class="m-meta-item"><span>值班监控门户（scada_portal）</span><strong>http://127.0.0.1:8981/</strong></div>
               <div class="m-meta-item"><span>工程配置工作台（scdfe_d）</span><strong>http://127.0.0.1:8980/</strong></div>
@@ -1114,7 +1120,7 @@ def build_manual_html() -> str:
 
       <!-- 第 2 页：纸质装订专用目录页 -->
       <section class="print-toc" aria-label="纸质打印目录">
-        <h2 class="print-toc-title">目 录<span>全书 11 章 · 50 张实景截图 · 8 讲 30 步教学</span></h2>
+        <h2 class="print-toc-title">目 录<span>全书 11 章 · 51 张实景截图 · 8 讲 31 步教学</span></h2>
         <div class="print-toc-cols">
           <div>
             <a class="ptoc-item" href="#sec-1">1. 项目背景、设计目的与产品特点</a>
@@ -1142,8 +1148,8 @@ def build_manual_html() -> str:
             <a class="ptoc-item sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
             <a class="ptoc-item sub" href="#sec-4-3">4.3 设备控制（下发与定义）</a>
             <a class="ptoc-item sub" href="#sec-4-4">4.4 日志 / 诊断 / 采样管理</a>
-            <a class="ptoc-item" href="#sec-5">5. 手把手示例教学（8 讲 · 30 步全配图）</a>
-            <a class="ptoc-item sub" href="#lab-1">示例 1：年/月/日下钻、桑基与导出</a>
+            <a class="ptoc-item" href="#sec-5">5. 手把手示例教学（8 讲 · 31 步全配图）</a>
+            <a class="ptoc-item sub" href="#lab-1">示例 1：年/月/日下钻、同期对比与月报归档</a>
             <a class="ptoc-item sub" href="#lab-2">示例 2：气象单字段补录与暴雪推演</a>
             <a class="ptoc-item sub" href="#lab-3">示例 3：潮流微趋势、改限与曲线对比</a>
             <a class="ptoc-item sub" href="#lab-4">示例 4：3D 极夜、氢储与小多图联动</a>
@@ -1295,7 +1301,7 @@ def build_manual_html() -> str:
         <li><strong>保供韧性指标</strong>：用模型库里真实的储能容量和当前 SOC，算出电池还能单独顶几个小时（孤网自持时长），同时列出储氢压力（MPa）和量测数据健康率。</li>
         <li><strong>风光与储能调度区</strong>：把风电和光伏的在线台数、今日发电和实时出力拆开看；下方逐组追踪电化学储能的实时充放功率。</li>
         <li><strong>源荷趋势图（<code>6h / 12h / 24h</code>）</strong>：把风、光、柴、储和总负荷叠在同一张图上，点图例能单关某一条线，鼠标滑上去能看精确时刻数值。</li>
-        <li><strong>南极气象与环境工况弹窗</strong>：点顶栏气象胶囊就能开，支持「现场实测」和「工况推演」切换，内置极昼、强风、极夜、暴雪、静风 5 套预设；也可以只手填缺传感器的那一项（比如只补气温），不影响已经在线的风速和辐照传感器，演练完点「恢复实测」一键还原。</li>
+        <li><strong>南极气象与环境工况弹窗</strong>：点顶栏气象胶囊就能开，标题旁直接标出当前自动在线的传感器数（如 <code>实测 2/6</code>）。后端已全面支持从风/光设备及独立气象站表自动识别室外气温、风速、辐照、大气气压（hPa）、叶片覆冰等级（0~3）和积雪天气，一旦现场在 <code>scdfe_d</code> 补齐点表映射便自动升级为「全量自动实测」；未接全时仍支持按需单字段补录或 5 套极端预设推演，演练完点「恢复实测」一键还原。</li>
       </ul>
       __SHOT_COCKPIT__
       __SHOT_WEATHER__
@@ -1326,7 +1332,7 @@ def build_manual_html() -> str:
       <h3 id="sec-3-6" class="page-break">3.6 统计报表与能流桑基（地址 <code>/statistics</code>，快捷键 <code>0</code>）</h3>
       <p>专门用来查日报、月报、年报和对账导出，背后走永久保留的 <code>station_hourly_stats</code> 汇总表，查全年也只要几毫秒：</p>
       <ul>
-        <li><strong>顶部工具栏</strong>：切按日 / 按月 / 按年、前后翻页、日历或已有日期快选（有数据的月份会标小圆点 <code>•</code>），最右边标出库里真实有记录的起止日期并提供 <strong>导出 CSV</strong>。</li>
+        <li><strong>顶部工具栏、跨年同期对比与月报归档</strong>：切按日 / 按月 / 按年、前后翻页、日历或已有日期快选（有数据月份标 <code>•</code>）；勾选 <strong>「同期对比」</strong> 即在指标条展示去年同期发电/用电/绿电同比涨跌，并在柱线/多源曲线叠加去年同期总发电紫色虚线（去年无记录时明确提示不造假）；点击 <strong>「月报归档」</strong> 可管理后台自动归档的已完结历史月报或手动立即归档任意月份，支持在线预览与下载 A4 打印版 HTML / CSV。</li>
         <li><strong>单行核心指标条</strong>：一排写清本期总发电、总用电、绿电占比、各路电源电量、峰值负荷、储能均值 SOC 和有效统计时段数。</li>
         <li><strong>4 种图随便切</strong>：
           <ol>
@@ -1344,7 +1350,7 @@ def build_manual_html() -> str:
       <h3 id="sec-3-7" class="page-break">3.7 专项分析（地址 <code>/analytics</code>）</h3>
       <p>想深挖设备干活好不好、电池偏不偏、几个不同单位的量怎么对比，就来专项分析（顶栏可切 <code>6h / 12h / 24h</code>）：</p>
       <ul>
-        <li><strong>源荷特性</strong>：画「风速 vs 风电总出力」和「辐照 vs 光伏总出力」真实散点图（圆圈标出此刻工况点），下方把 11 台风机、4 组光伏单机出力排成横条，哪台偷懒或停机一眼揪出。</li>
+        <li><strong>源荷特性与风机功率曲线劣化预警</strong>：画「风速 vs 风电总出力」和「辐照 vs 光伏总出力」真实散点图，并在风电散点图叠加<strong>理论分段三次参考曲线（虚线）</strong>与紧凑图例；下方按每台风机真实单机额定容量计算性能比 <code>PR</code> 与劣化偏差，标题栏给出全风场均值 <code>PR</code> 与健康评价，单机行右侧标出「正常 / 关注 / 劣化预警」徽标（悬停对比实测与理论参考 kW），<strong>点击任意风机或储能行可直接跳到「设备图」定位该设备</strong>。</li>
         <li><strong>储能与氢能</strong>：左上看 8 套储能的 SOC 进度条、交直流类型和最大 <code>ΔSOC</code> 压差；右上是动态 SVG 工艺图，从电制氢到储氢罐再到燃料电池全流程实时走数；下方是 24h SOC 与储氢压力双轴曲线。</li>
         <li><strong>多测点小多图</strong>：当风电（kW）、电压（V）、SOC（%）挤在一张图里看不清时，来这里左边勾最多 8 个测点，右边纵向各画一条独立小图但共用同一时间轴，鼠标滑上去<strong>全图同步竖线十字准星</strong>一起报数，还能直接导 CSV。</li>
       </ul>
@@ -1383,7 +1389,7 @@ def build_manual_html() -> str:
       <h3 id="sec-3-11">3.11 通信图与数据完整率（地址 <code>/comm</code>，快捷键 <code>8</code>）</h3>
       <p>查前置通信通不通、原始点号对不对、最近半个月有没有偷偷丢数据，看这三个页签就够了：</p>
       <ul>
-        <li><strong>RTU 与通信通道</strong>：顶部卡片看各 RTU 健康百分比，下面双表列清规约、IP、连接状态、四遥点数、收发错帧和最近心跳。</li>
+        <li><strong>RTU 与通信通道</strong>：顶部卡片看各 RTU 健康百分比（<strong>点击任意 RTU 卡片可直接跳至「四遥数据」并自动筛出该 RTU 测点</strong>），下面双表列清规约、IP、连接状态、四遥点数、收发错帧和最近心跳。</li>
         <li><strong>四遥数据</strong>：按 RTU 和 <code>YC / YX / YT / YK</code> 分类分页查原始点，原始值、工程值、质量状态和刷新时间摆在一起对。</li>
         <li><strong>数据完整率</strong>：切近 <code>7 / 14 / 30 天</code> 看彩色热力表，15 组核心设备每天实际采了多少分钟一眼看穿（绿 <code>≥95%</code>、黄 <code>80–95%</code>、红 <code>&lt;80%</code>、没采集日灰显 <code>—</code>）。</li>
       </ul>
@@ -1427,9 +1433,9 @@ def build_manual_html() -> str:
         <li><strong>采样管理</strong>：按单个测点单独查实时采样曲线。</li>
       </ul>
 
-      <!-- 5. 手把手示例教学（8 讲 · 30 步全配图） -->
-      <h2 id="sec-5" class="page-break">5. 手把手示例教学（8 个常见场景 · 共 30 步全配图）</h2>
-      <p>光看功能说明容易忘，这一章挑出值班员和工程师平时最常干的 <strong>8 件实事</strong>，拆成 <strong>30 个具体步骤</strong>，<strong>每一步都配上真机操作截图</strong>。新同事照着图点一遍，十几分钟就能独立上岗。</p>
+      <!-- 5. 手把手示例教学（8 讲 · 31 步全配图） -->
+      <h2 id="sec-5" class="page-break">5. 手把手示例教学（8 个常见场景 · 共 31 步全配图）</h2>
+      <p>光看功能说明容易忘，这一章挑出值班员和工程师平时最常干的 <strong>8 件实事</strong>，拆成 <strong>31 个具体步骤</strong>，<strong>每一步都配上真机操作截图</strong>。新同事照着图点一遍，十几分钟就能独立上岗。</p>
       __LABS_HTML__
 
       <!-- 6. 界面怎么调顺手 -->
@@ -1452,7 +1458,7 @@ def build_manual_html() -> str:
           <tr><th style="width:140px">快捷键</th><th>干嘛用</th><th style="width:140px">快捷键</th><th>干嘛用</th></tr>
         </thead>
         <tbody>
-          <tr><td class="mono">1 ~ 9</td><td>依次切首页 / 极地管控 / 态势 / 流向 / 潮流 / 设备 / 告警 / 通信 / 日志</td><td class="mono">0</td><td>直接进「统计报表」</td></tr>
+          <tr><td class="mono">1 ~ 9</td><td>依次切首页 / 极地管控 / 态势 / 流向 / 潮流 / 设备 / 告警 / 通信 / 日志</td><td class="mono">0 / R</td><td><code>0</code> 直达「统计报表」，<code>R</code> 立即刷新当前页</td></tr>
           <tr><td class="mono">Ctrl + K</td><td>开全局命令面板（搜页面、搜 222 台设备、下载说明书）</td><td class="mono">/</td><td>光标直接跳进当前页搜索框</td></tr>
           <tr><td class="mono">Alt + ↑ / ↓</td><td>调整侧边栏当前分组内菜单顺序</td><td class="mono">Esc</td><td>关弹窗、浮出菜单和审计抽屉</td></tr>
           <tr><td class="mono">W A S D / Q E</td><td>在「3D 站区」前后左右漫游、上下升降</td><td class="mono">双击侧栏右缘</td><td>侧边栏宽度一键复位 216px</td></tr>
@@ -1471,7 +1477,7 @@ def build_manual_html() -> str:
           <tr><td class="mono">device_daily_samples</td><td>秒级 / 14 天</td><td>用 <code>WITHOUT ROWID</code> 聚簇主键存高频采样，支撑单设备与多设备短时精细曲线。</td></tr>
           <tr><td class="mono">device_minute_rollup</td><td>1 分钟 / 365 天</td><td>采样落盘时顺手按分钟算好均值、最值和样本数，给风/光散点图和 30 天通信完整率热力图用。</td></tr>
           <tr><td class="mono">station_hourly_stats</td><td>1 小时 / 永久</td><td>全站每小时能源汇总（一年才 8,760 行），后台按单日分片补历史并准实时刷新，让统计报表和首页累计 <strong>&lt;5 ms</strong> 秒开。</td></tr>
-          <tr><td class="mono">alarm_events / device_maintenance / control_audit / polar_weather_profile</td><td>长期留存</td><td>分别存告警确认备注、设备检修挂牌、控调和改限审计、南极气象实测/补录配置（未接物理量老实存 <code>NULL</code>）。</td></tr>
+          <tr><td class="mono">alarm_events / device_maintenance / control_audit / polar_weather_profile / monthly_report_archives</td><td>长期留存</td><td>分别存告警确认备注、设备检修挂牌、控调和改限审计、南极气象实测/补录配置（未接物理量老实存 <code>NULL</code>），以及自动化/手动月度归档报表索引与磁盘路径。</td></tr>
         </tbody>
       </table>
       <div class="callout ok">
@@ -1492,7 +1498,8 @@ def build_manual_html() -> str:
           <tr><td class="mono">GET</td><td class="mono">/api/overview</td><td>首页实时功率、累计电量、气象耦合和通信健康摘要。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/polar-cockpit?hours=6</td><td>极地管控 7 块卡片数据和源荷/储能曲线。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/energy-flow</td><td>全景流向 6 节点实时双向功率。</td></tr>
-          <tr><td class="mono">GET</td><td class="mono">/api/statistics</td><td>全站日/月/年统计与导表：<code>?period=day|month|year&amp;date=...&amp;format=json|csv</code>。</td></tr>
+          <tr><td class="mono">GET</td><td class="mono">/api/statistics</td><td>全站日/月/年统计与导表：<code>?period=day|month|year&amp;date=...&amp;compare=prev_year&amp;format=json|csv</code>。</td></tr>
+          <tr><td class="mono">GET/POST</td><td class="mono">/api/reports/monthly &amp; /archive &amp; /download</td><td>查月报归档列表、手动触发月报归档、在线预览或下载 A4 月报 HTML / CSV。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/analytics?hours=24</td><td>专项分析（风/光散点、单机条、8 储能均衡、氢能工艺和测点目录）。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/powerflow/meta &amp; /live</td><td>潮流图接线图元数据（带 ETag 缓存）与实时量测/箭头矢量。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/devices/{table}/{idx}/trend</td><td>单设备历史曲线：支持 <code>hours</code> / <code>date</code> / <code>metric</code> / <code>compare=prev_day</code>。</td></tr>
@@ -1558,8 +1565,9 @@ python -m unittest tests.test_scada_portal tests.test_scdfe_d_controls tests.tes
       <h3>11.1 目前已经扎扎实实做完的事</h3>
       <ul>
         <li><strong>把“值班盯盘”和“工程维护”彻底理清</strong>：<code>8981</code> 监控门户覆盖了首页大屏、极地气象推演、运行态势、全景流向、离线 3D 站区、按日/月/年统计与桑基图、专项分析（散点/氢储工艺/小多图）、一次潮流图、设备图、告警中心、通信完整率与年-月日志树共 12 个页面；<code>8980</code> 工作台把采集节拍、点表映射、批量调参、指令下发和诊断全部网页化。</li>
-        <li><strong>把性能和体验卡点一个个抠掉了</strong>：首页首屏不再白白下载 3D 库，HTTP 开启长连接且静态大图免重复压缩，历史库做了 WAL 防阻塞和永久小时汇总表，打开门户和翻全年报表都能在百毫秒内出数；侧边栏支持折叠、拖宽、排序，配齐 14 套亮暗主题与中/英/俄三语。</li>
-        <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 50 张真机截图、8 讲 30 步手把手教学的说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 发给新同事或带到现场看。</li>
+        <li><strong>把高阶运维分析与自动归档一并落地</strong>：全面支持全量 6 项环境传感器（气温、风速、辐照、气压、覆冰、积雪）自动识别与无缝接管；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风速分段三次理论基准曲线与单机性能比 <code>PR</code> 劣化预警，并打通通信图 RTU 卡片、专项分析风机/储能行与 3D 检视面板的一键下钻定位。</li>
+        <li><strong>把性能和体验卡点一个个抠掉了</strong>：首页首屏不加载 3D 库，HTTP 开启长连接且静态大图免重复压缩，历史库做了 WAL 防阻塞、分批清理和永久小时汇总表；前端修复了徽标语义色、视图裁切、表头透字、弹窗快捷键穿透与控调竞态，并把国际化增量翻译和 14 套亮/暗主题调顺。</li>
+        <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 51 张真机截图、8 讲 31 步手把手教学的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
       </ul>
 
       <h3>11.2 现场使用时需要注意的边界</h3>
@@ -1571,12 +1579,12 @@ python -m unittest tests.test_scada_portal tests.test_scdfe_d_controls tests.tes
 
       <h3>11.3 后续可以继续打磨的方向</h3>
       <ul>
-        <li>随着现场补装更多环境传感器（如室外精准气温、气压、风机叶片结冰监测），只需在 <code>scdfe_d</code> 里补齐点表映射，气象耦合和极地保供评估就能自动从「按需补录」无缝升级为全量自动实测。</li>
-        <li>在积累完整的一年极昼与极夜真实运行数据后，可以基于现有的 <code>station_hourly_stats</code> 和 <code>device_minute_rollup</code>，进一步扩展跨年同期对比、风机功率曲线劣化预警以及自动化月报归档。</li>
+        <li>随着站里陆续补装更多室外气温、大气气压和叶片覆冰传感器，只需在 <code>scdfe_d</code> 里配好点表映射，系统即可零改代码自动亮出「全量自动实测」。</li>
+        <li>后续可结合站内调度规程，继续扩展多用户角色分级权限、站间多微网汇总看板以及基于长周期历史数据的短期风光发电预测与柴发经济启停建议。</li>
       </ul>
 
       <footer class="m-footer">
-        <span>南极秦岭站综合能量管理系统（SCADA）软件说明书 · 全功能图解与 30 步实战教学版</span>
+        <span>南极秦岭站综合能量管理系统（SCADA）软件说明书 · 全功能图解与 31 步实战教学版（A4）</span>
         <span>文档产物：docs/scada_software_manual.html · docs/scada_software_manual.pdf</span>
       </footer>
     </article>

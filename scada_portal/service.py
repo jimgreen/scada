@@ -37,12 +37,15 @@ from scada_portal.history_store import (
 )
 from scada_portal.report import (
     POLAR_WEATHER_PRESETS,
+    SNOW_CODE_NUM_MAP,
+    VALID_SNOW_CONDITIONS,
     compute_polar_derived_metrics,
     compute_polar_weather_coupling,
     default_weather_profile,
     merge_effective_weather,
     render_daily_report_csv,
     render_daily_report_html,
+    render_monthly_archive_html,
     summarize_data_quality,
     validate_weather_payload,
 )
@@ -721,6 +724,13 @@ class PortalService:
             prune_counter += 1
             try:
                 self.sample_once(prune=(prune_counter % 60 == 0))
+                if prune_counter % 120 == 1:
+                    # 异步执行月报归档检查，不阻塞秒级采样循环与 SSE 心跳
+                    threading.Thread(
+                        target=self.auto_archive_completed_months,
+                        name="scada-monthly-archive",
+                        daemon=True,
+                    ).start()
             except Exception:
                 LOG.warning("SCADA Portal background sample_once failed", exc_info=True)
                 continue
@@ -736,6 +746,8 @@ class PortalService:
             tname = dev["table_name"]
             idx = dev["idx"]
             for m in dev["metrics"]:
+                if m.get("disabled") or m.get("quality") == 1:
+                    continue
                 if m["rtu_id"] is None or m["value"] is None:
                     continue
                 val = _to_float(m["value"])
@@ -1343,29 +1355,143 @@ class PortalService:
         return result
 
     def _extract_measured_env(self, devices: list[dict[str, Any]]) -> dict[str, Any]:
-        """从实时设备快照中提取现场实测风速、太阳辐照度与环境气温均值。"""
+        """从实时设备快照中自动识别并提取全量现场实测环境传感器数值。
+
+        支持从既有风电/光伏表以及任意补装气象/环境设备表（如 WeatherStation / EnvSensor / Meteo*）
+        自动采集室外气温、瞬时风速、太阳辐照、大气气压（hPa）、叶片覆冰等级（0~3）与积雪天气，
+        严防误采 Hydro* 储氢压力；未接传感器字段严格返回 None。
+        """
         wind_speeds: list[float] = []
         irradiances: list[float] = []
         temperatures: list[float] = []
+        pressures_hpa: list[float] = []
+        icing_levels: list[int] = []
+        snow_codes: list[str] = []
+
+        temp_keys = ("temperature", "ambient_temp", "air_temp", "temp_c", "outdoor_temp", "env_temp")
+        wind_keys = ("wind_speed", "ws", "ambient_wind_speed")
+        irr_keys = ("irradiance", "solar_irradiance", "ghi", "radiation")
+        pres_keys = ("pressure_hpa", "air_pressure", "barometric_pressure", "atm_pressure", "atmos_pressure")
+        icing_keys = ("icing_level", "blade_icing", "ice_level", "icing", "ice_thickness")
+        snow_keys = ("snow_condition", "weather_code", "snow_level", "weather_state")
+        snow_num_map = SNOW_CODE_NUM_MAP
+        valid_snow = VALID_SNOW_CONDITIONS
+
+        def _is_env_device(table_name: str, dev_name: str) -> bool:
+            tl = table_name.lower()
+            nl = dev_name.lower()
+            return any(k in tl for k in ("weather", "meteo", "env", "atmos", "climate")) or any(
+                k in nl for k in ("气象", "环境", "风速仪", "辐照", "覆冰", "气压")
+            )
+
         for dev in devices:
-            t = dev.get("table_name")
-            m_map = {m["metric"]: m for m in (dev.get("metrics") or ())}
-            if t == "ACWindGen" and "wind_speed" in m_map:
-                ws = _to_float(m_map["wind_speed"].get("value"))
-                if ws is not None:
-                    wind_speeds.append(ws)
-            elif t in {"ACPVGen", "DCPVGen"} and "irradiance" in m_map:
-                irr = _to_float(m_map["irradiance"].get("value"))
-                if irr is not None:
-                    irradiances.append(irr)
-            if t in {"ACWindGen", "ACPVGen", "DCPVGen"} and "temperature" in m_map:
-                tv = _to_float(m_map["temperature"].get("value"))
-                if tv is not None:
-                    temperatures.append(tv)
+            t = str(dev.get("table_name") or "")
+            dev_name = str(dev.get("name") or "")
+            is_env = _is_env_device(t, dev_name)
+            is_hydro = t.startswith("Hydro")
+            # 过滤人工禁用与未初始化无效点（qual==1），避免脏点污染实测气象
+            m_map = {
+                str(m["metric"]).lower(): m
+                for m in (dev.get("metrics") or ())
+                if not m.get("disabled") and m.get("quality") != 1
+            }
+
+            # 1. 瞬时风速
+            if t == "ACWindGen" or is_env:
+                for k in wind_keys:
+                    if k in m_map:
+                        ws = _to_float(m_map[k].get("value"))
+                        if ws is not None and 0.0 <= ws <= 120.0:
+                            wind_speeds.append(ws)
+                            break
+
+            # 2. 太阳辐照
+            if t in {"ACPVGen", "DCPVGen"} or is_env:
+                for k in irr_keys:
+                    if k in m_map:
+                        irr = _to_float(m_map[k].get("value"))
+                        if irr is not None and 0.0 <= irr <= 2000.0:
+                            irradiances.append(irr)
+                            break
+
+            # 3. 室外精准气温
+            if t in {"ACWindGen", "ACPVGen", "DCPVGen"} or is_env or any(k in m_map for k in ("ambient_temp", "air_temp", "outdoor_temp", "env_temp")):
+                for k in temp_keys:
+                    if k in m_map:
+                        tv = _to_float(m_map[k].get("value"))
+                        if tv is not None and -95.0 <= tv <= 60.0:
+                            temperatures.append(tv)
+                            break
+
+            # 4. 大气气压（自动规整 Pa / kPa / hPa -> hPa，绝不误读氢系统压力）
+            if not is_hydro:
+                p_candidates = pres_keys + (("pressure",) if is_env else ())
+                for k in p_candidates:
+                    if k in m_map:
+                        pv = _to_float(m_map[k].get("value"))
+                        if pv is not None:
+                            unit = str(m_map[k].get("unit") or "").strip().lower()
+                            if unit == "pa" or pv > 5000.0:
+                                pv = pv / 100.0
+                            elif unit == "kpa" or (50.0 <= pv <= 120.0):
+                                pv = pv * 10.0
+                            if 800.0 <= pv <= 1100.0:
+                                pressures_hpa.append(pv)
+                                break
+
+            # 5. 风机叶片覆冰监测（0=无覆冰, 1=轻度, 2=中度, 3=重度；厚度 mm 自动换算等级）
+            if t == "ACWindGen" or is_env or any(k in m_map for k in icing_keys):
+                for k in icing_keys:
+                    if k in m_map:
+                        iv = _to_float(m_map[k].get("value"))
+                        if iv is not None and iv >= 0.0:
+                            if k == "ice_thickness":
+                                lvl = 0 if iv < 1.0 else (1 if iv < 5.0 else (2 if iv < 15.0 else 3))
+                            else:
+                                lvl = max(0, min(3, int(round(iv))))
+                            icing_levels.append(lvl)
+                            break
+
+            # 6. 积雪 / 极地天气状态
+            if is_env or any(k in m_map for k in snow_keys):
+                for k in snow_keys:
+                    if k in m_map:
+                        raw_sv = m_map[k].get("value")
+                        if raw_sv is None:
+                            continue
+                        if isinstance(raw_sv, str) and raw_sv.strip().lower() in valid_snow:
+                            snow_codes.append(raw_sv.strip().lower())
+                            break
+                        sv_num = _to_float(raw_sv)
+                        if sv_num is not None and int(round(sv_num)) in snow_num_map:
+                            snow_codes.append(snow_num_map[int(round(sv_num))])
+                            break
+
+        ws_val = round(sum(wind_speeds) / len(wind_speeds), 2) if wind_speeds else None
+        irr_val = round(sum(irradiances) / len(irradiances), 1) if irradiances else None
+        temp_val = round(sum(temperatures) / len(temperatures), 1) if temperatures else None
+        pres_val = round(sum(pressures_hpa) / len(pressures_hpa), 1) if pressures_hpa else None
+        icing_val = max(icing_levels) if icing_levels else None
+        snow_val = snow_codes[0] if snow_codes else None
+        online_fields = sum(1 for v in (temp_val, ws_val, irr_val, pres_val, icing_val, snow_val) if v is not None)
         return {
-            "wind_speed_ms": round(sum(wind_speeds) / len(wind_speeds), 2) if wind_speeds else None,
-            "irradiance_wm2": round(sum(irradiances) / len(irradiances), 1) if irradiances else None,
-            "temperature_c": round(sum(temperatures) / len(temperatures), 1) if temperatures else None,
+            "wind_speed_ms": ws_val,
+            "irradiance_wm2": irr_val,
+            "temperature_c": temp_val,
+            "pressure_hpa": pres_val,
+            "icing_level": icing_val,
+            "snow_condition": snow_val,
+            "sensor_coverage": {
+                "online_fields": online_fields,
+                "total_fields": 6,
+                "wind_sensors": len(wind_speeds),
+                "irradiance_sensors": len(irradiances),
+                "temperature_sensors": len(temperatures),
+                "pressure_sensors": len(pressures_hpa),
+                "icing_sensors": len(icing_levels),
+                "snow_sensors": len(snow_codes),
+                "full_auto": online_fields >= 5,
+            },
         }
 
     def _load_weather_profile(self) -> dict[str, Any]:
@@ -1793,9 +1919,7 @@ class PortalService:
         age_sec = round(max(0.0, (now_ms - latest_src_ms) / 1000.0), 1) if latest_src_ms is not None else None
 
         measured_env = {
-            "wind_speed_ms": round(sum(wind_speeds) / len(wind_speeds), 2) if wind_speeds else None,
-            "irradiance_wm2": round(sum(irradiances) / len(irradiances), 1) if irradiances else None,
-            "temperature_c": round(sum(temperatures) / len(temperatures), 1) if temperatures else None,
+            **self._extract_measured_env(devices),
             "dc_voltage_v": dc_voltage,
             "ac_voltage_v": ac_voltage,
         }
@@ -3252,7 +3376,6 @@ class PortalService:
         with self._alarm_lock:
             if sig == self._alarm_sync_sig:
                 return
-            self._alarm_sync_sig = sig
         now_ms = int(time.time() * 1000)
         try:
             with self._history_lock, self._open_history() as conn:
@@ -3290,6 +3413,8 @@ class PortalService:
                             now_ms,
                             1 if a.get("acked") else 0,
                             a.get("acked_at"),
+                            a.get("ack_operator") or "",
+                            a.get("ack_note") or "",
                         )
                         for a in alarms
                     ]
@@ -3299,8 +3424,8 @@ class PortalService:
                             alarm_key, alarm_type, severity, title, dev_id, table_name, idx,
                             device_name, category, attr, attr_label, unit, value_text, detail,
                             rtu_id, point_no, fingerprint, state, first_seen_ms, last_seen_ms,
-                            recovered_ms, acked, acked_at
-                        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?,NULL,?,?)
+                            recovered_ms, acked, acked_at, ack_operator, ack_note
+                        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?,NULL,?,?,?,?)
                         ON CONFLICT(alarm_key) DO UPDATE SET
                             value_text=excluded.value_text,
                             detail=excluded.detail,
@@ -3309,12 +3434,17 @@ class PortalService:
                             last_seen_ms=excluded.last_seen_ms,
                             recovered_ms=NULL,
                             first_seen_ms=CASE WHEN alarm_events.state='recovered' THEN excluded.first_seen_ms ELSE alarm_events.first_seen_ms END,
-                            acked=CASE WHEN alarm_events.state='recovered' OR alarm_events.fingerprint!=excluded.fingerprint THEN 0 ELSE alarm_events.acked END,
-                            acked_at=CASE WHEN alarm_events.state='recovered' OR alarm_events.fingerprint!=excluded.fingerprint THEN NULL ELSE alarm_events.acked_at END
+                            acked=CASE WHEN alarm_events.state='recovered' OR alarm_events.fingerprint!=excluded.fingerprint THEN excluded.acked ELSE MAX(alarm_events.acked, excluded.acked) END,
+                            acked_at=CASE WHEN alarm_events.state='recovered' OR alarm_events.fingerprint!=excluded.fingerprint THEN excluded.acked_at ELSE COALESCE(alarm_events.acked_at, excluded.acked_at) END,
+                            ack_operator=CASE WHEN excluded.ack_operator!='' THEN excluded.ack_operator ELSE alarm_events.ack_operator END,
+                            ack_note=CASE WHEN excluded.ack_note!='' THEN excluded.ack_note ELSE alarm_events.ack_note END
                         """,
                         rows,
                     )
                 conn.commit()
+            # 仅在 SQLite 提交成功后推进同步指纹，防止锁异常导致永久漏同步
+            with self._alarm_lock:
+                self._alarm_sync_sig = sig
         except Exception:
             LOG.debug("failed to persist alarm_events", exc_info=True)
     def _collect_raw_alarms(self, devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3348,7 +3478,8 @@ class PortalService:
                 else:
                     continue
                 key = f"{table}:{idx}:m:{m['metric']}:{atype}"
-                fp = f"{atype}|{m.get('source_time')}|{m.get('max_value')}|{m.get('min_value')}"
+                # 量测指纹仅绑定告警类型与阈值边界（移除每次采样刷新的 source_time，防止持续越限确认后自动复归未确认）
+                fp = f"{atype}|{m.get('max_value')}|{m.get('min_value')}"
                 active_fps[key] = fp
                 alarms.append({
                     "key": key,
@@ -3615,7 +3746,7 @@ class PortalService:
                         continue
                     key = f"{table}:{idx}:m:{m['metric']}:{atype}"
                     if ack_all or key in wanted:
-                        fp = f"{atype}|{m.get('source_time')}|{m.get('max_value')}|{m.get('min_value')}"
+                        fp = f"{atype}|{m.get('max_value')}|{m.get('min_value')}"
                         self._acked_alarms[key] = {
                             "fp": fp,
                             "acked_at": now_iso,
@@ -4152,16 +4283,28 @@ class PortalService:
 
         if self.history_db.is_file() and dev_role:
             step_s = float(self.sample_interval_sec)
+            use_rollup = span_hours >= 2.0
             with self._open_history(readonly=True) as conn:
                 for dkey, role in dev_role.items():
                     tbl, idx_i = dkey
-                    b_rows = conn.execute(
-                        "SELECT CAST((ts_ms - ?) / ? AS INTEGER) AS b_idx, AVG(value) "
-                        "FROM device_daily_samples "
-                        "WHERE table_name=? AND idx=? AND metric='p' AND ts_ms>=? AND ts_ms<=? "
-                        "GROUP BY b_idx",
-                        (since_ms, bucket_ms, tbl, idx_i, since_ms, now_ms),
-                    ).fetchall()
+                    if use_rollup:
+                        b_rows = conn.execute(
+                            "SELECT CAST((bucket_ms - ?) / ? AS INTEGER) AS b_idx, AVG(avg_val) "
+                            "FROM device_minute_rollup "
+                            "WHERE table_name=? AND idx=? AND metric='p' AND bucket_ms>=? AND bucket_ms<=? "
+                            "GROUP BY b_idx",
+                            (since_ms, bucket_ms, tbl, idx_i, since_ms, now_ms),
+                        ).fetchall()
+                    else:
+                        b_rows = []
+                    if not b_rows:
+                        b_rows = conn.execute(
+                            "SELECT CAST((ts_ms - ?) / ? AS INTEGER) AS b_idx, AVG(value) "
+                            "FROM device_daily_samples "
+                            "WHERE table_name=? AND idx=? AND metric='p' AND ts_ms>=? AND ts_ms<=? "
+                            "GROUP BY b_idx",
+                            (since_ms, bucket_ms, tbl, idx_i, since_ms, now_ms),
+                        ).fetchall()
                     for b_idx, avg_v in b_rows:
                         if avg_v is not None:
                             window_buckets[int(b_idx)][dkey] = float(avg_v)
@@ -4793,11 +4936,53 @@ class PortalService:
         )
 
     @staticmethod
+    def _prev_year_anchor(period: str, anchor: str) -> str:
+        """计算日/月/年统计口径对应的上一年同期锚点（闰年 02-29 安全回落至 02-28）。"""
+        if period == "year":
+            return f"{int(anchor) - 1:04d}"
+        if period == "month":
+            y_s, m_s = anchor.split("-")
+            return f"{int(y_s) - 1:04d}-{int(m_s):02d}"
+        y_s, m_s, d_s = anchor.split("-")
+        py, pm, pd = int(y_s) - 1, int(m_s), int(d_s)
+        max_d = calendar.monthrange(py, pm)[1]
+        return f"{py:04d}-{pm:02d}-{min(pd, max_d):02d}"
+
+    @staticmethod
+    def _compute_yoy_delta(cur: dict[str, Any], prev: dict[str, Any]) -> dict[str, Any]:
+        """根据本期与去年同期汇总严格计算同比差值与百分比（任一侧缺数则返回 None）。"""
+        out: dict[str, Any] = {}
+        for short_k, field in (
+            ("total_gen", "total_gen_kwh"),
+            ("total_load", "total_load_kwh"),
+            ("renewable", "renewable_kwh"),
+            ("wind", "wind_kwh"),
+            ("pv", "pv_kwh"),
+            ("diesel", "diesel_kwh"),
+        ):
+            cv, pv = cur.get(field), prev.get(field)
+            if cv is not None and pv is not None:
+                diff = round(float(cv) - float(pv), 2)
+                pct = round((float(cv) - float(pv)) / float(pv) * 100.0, 1) if abs(float(pv)) > 1e-6 else None
+                out[f"{short_k}_diff"] = diff
+                out[f"{short_k}_pct"] = pct
+            else:
+                out[f"{short_k}_diff"] = None
+                out[f"{short_k}_pct"] = None
+        cg, pg = cur.get("green_ratio_pct"), prev.get("green_ratio_pct")
+        out["green_ratio_diff"] = round(float(cg) - float(pg), 1) if (cg is not None and pg is not None) else None
+        out["green_ratio_pct"] = out["green_ratio_diff"]
+        return out
+
+    @staticmethod
     def _render_station_statistics_csv(payload: dict[str, Any]) -> bytes:
-        """导出全站日/月/年统计明细表为 UTF-8 BOM CSV。"""
+        """导出全站日/月/年统计明细表为 UTF-8 BOM CSV（开启同期对比时自动附带去年同期列）。"""
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow([
+        yoy = payload.get("yoy")
+        has_yoy = isinstance(yoy, dict) and bool(yoy.get("enabled"))
+        prev_buckets = (yoy.get("prev_buckets") or []) if has_yoy else []
+        header = [
             "时段",
             "风电(kWh)",
             "光伏(kWh)",
@@ -4815,13 +5000,16 @@ class PortalService:
             "储能均值SOC(%)",
             "储氢均值SOC(%)",
             "有效采样(分钟)",
-        ])
+        ]
+        if has_yoy:
+            header.extend(["去年同期总发电(kWh)", "去年同期总用电(kWh)", "总发电同比(%)"])
+        writer.writerow(header)
 
         def _c(v: Any) -> Any:
             return "—" if v is None else v
 
-        for b in payload.get("buckets") or ():
-            writer.writerow([
+        for idx_b, b in enumerate(payload.get("buckets") or ()):
+            row = [
                 b["label"],
                 _c(b["wind_kwh"]),
                 _c(b["pv_kwh"]),
@@ -4839,9 +5027,21 @@ class PortalService:
                 _c(b["avg_storage_soc"]),
                 _c(b["avg_hydro_soc"]),
                 b.get("sample_minutes", 0),
-            ])
+            ]
+            if has_yoy:
+                pb = prev_buckets[idx_b] if idx_b < len(prev_buckets) else {}
+                pg = pb.get("total_gen_kwh")
+                pl = pb.get("total_load_kwh")
+                cg = b.get("total_gen_kwh")
+                yoy_pct = (
+                    round((float(cg) - float(pg)) / float(pg) * 100.0, 1)
+                    if (cg is not None and pg is not None and abs(float(pg)) > 1e-6)
+                    else None
+                )
+                row.extend([_c(pg), _c(pl), _c(yoy_pct)])
+            writer.writerow(row)
         s = payload.get("summary") or {}
-        writer.writerow([
+        sum_row = [
             "合计 / 极值",
             _c(s.get("wind_kwh")),
             _c(s.get("pv_kwh")),
@@ -4859,7 +5059,12 @@ class PortalService:
             _c(s.get("avg_storage_soc")),
             _c(s.get("avg_hydro_soc")),
             s.get("total_sample_minutes", 0),
-        ])
+        ]
+        if has_yoy:
+            ps = yoy.get("prev_summary") or {}
+            dl = yoy.get("delta") or {}
+            sum_row.extend([_c(ps.get("total_gen_kwh")), _c(ps.get("total_load_kwh")), _c(dl.get("total_gen_pct"))])
+        writer.writerow(sum_row)
         return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
     def get_station_statistics(
@@ -4868,20 +5073,29 @@ class PortalService:
         period: str = "day",
         date_str: str | None = None,
         fmt: str = "json",
+        compare: str = "",
     ) -> tuple[str, bytes | dict[str, Any]]:
-        """查询全站按日（24h）、按月（逐日）、按年（逐月）真实能源统计表与曲线数据。"""
+        """查询全站按日（24h）、按月（逐日）、按年（逐月）真实能源统计表与曲线数据，支持跨年同期对比。"""
         p, anchor, label, start_ms, end_ms, bucket_specs = self._parse_statistics_window(period, date_str)
         fmt_l = str(fmt or "json").strip().lower()
         if fmt_l not in {"json", "csv"}:
             raise ValueError("导出格式 format 仅支持 json / csv")
+        cmp_l = str(compare or "").strip().lower()
+        if cmp_l not in {"", "none", "prev_year"}:
+            raise ValueError("对比模式 compare 仅支持 prev_year")
 
         cache_key = (p, anchor)
         now_mono = time.monotonic()
-        if fmt_l == "json":
-            with self._cache_lock:
-                cached = self._stats_cache.get(cache_key)
-                if cached is not None and (now_mono - cached[0]) < 8.0:
-                    return "application/json; charset=utf-8", cached[1]
+        base_payload: dict[str, Any] | None = None
+        with self._cache_lock:
+            cached = self._stats_cache.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < 8.0:
+                base_payload = cached[1]
+
+        if base_payload is not None and cmp_l != "prev_year":
+            if fmt_l == "csv":
+                return "text/csv; charset=utf-8", self._render_station_statistics_csv(base_payload)
+            return "application/json; charset=utf-8", base_payload
 
         devices = self._read_all_devices()
         model_params_map = self._read_model_params()[0]
@@ -5180,11 +5394,49 @@ class PortalService:
             "buckets": buckets,
         }
         with self._cache_lock:
+            if len(self._stats_cache) >= 48:
+                oldest = min(self._stats_cache.items(), key=lambda kv: kv[1][0])[0]
+                self._stats_cache.pop(oldest, None)
             self._stats_cache[cache_key] = (time.monotonic(), payload)
 
+        out_payload = payload
+        if cmp_l == "prev_year":
+            prev_anchor = self._prev_year_anchor(p, anchor)
+            prev_year_num = int(prev_anchor[:4])
+            if prev_year_num < 1970:
+                prev_dict = {}
+            else:
+                _, prev_data = self.get_station_statistics(period=p, date_str=prev_anchor, fmt="json", compare="")
+                prev_dict = prev_data if isinstance(prev_data, dict) else {}
+            prev_summary = prev_dict.get("summary") or {}
+            prev_buckets_raw = prev_dict.get("buckets") or []
+            aligned_prev: list[dict[str, Any]] = []
+            for idx_b, b in enumerate(buckets):
+                pb = prev_buckets_raw[idx_b] if idx_b < len(prev_buckets_raw) else {}
+                aligned_prev.append({
+                    "label": pb.get("label") or b["label"],
+                    "has_data": bool(pb.get("has_data")),
+                    "total_gen_kwh": pb.get("total_gen_kwh"),
+                    "total_load_kwh": pb.get("total_load_kwh"),
+                    "renewable_kwh": pb.get("renewable_kwh"),
+                    "green_ratio_pct": pb.get("green_ratio_pct"),
+                })
+            out_payload = {
+                **payload,
+                "yoy": {
+                    "enabled": True,
+                    "prev_anchor": prev_anchor,
+                    "prev_label": prev_dict.get("label") or prev_anchor,
+                    "has_data": bool(prev_summary.get("has_data")),
+                    "prev_summary": prev_summary,
+                    "delta": self._compute_yoy_delta(summary, prev_summary) if prev_summary.get("has_data") else {},
+                    "prev_buckets": aligned_prev,
+                },
+            }
+
         if fmt_l == "csv":
-            return "text/csv; charset=utf-8", self._render_station_statistics_csv(payload)
-        return "application/json; charset=utf-8", payload
+            return "text/csv; charset=utf-8", self._render_station_statistics_csv(out_payload)
+        return "application/json; charset=utf-8", out_payload
 
     # -------------------- 专项分析（风/光特性散点、储能均衡、氢能工艺）与通信完整率 --------------------
     def get_analytics_snapshot(self, *, hours: float = 24.0) -> dict[str, Any]:
@@ -5374,13 +5626,26 @@ class PortalService:
                     ).fetchall()
                     return {int(ts): float(v) for ts, v in rows if v is not None and math.isfinite(float(v))}
 
-                # 风速-风电散点（采样至最多 260 点保持清晰流畅）
+                # 风速-风电散点与风机功率曲线劣化评估（基于真实分钟汇总 + 模型库额定参数）
+                wind_unit_series: dict[str, dict[int, float]] = {}
+                ws_map: dict[int, float] = {}
+                if wind_sensor_dev is None and wind_units:
+                    fb_ws = conn.execute(
+                        "SELECT table_name, idx FROM device_minute_rollup "
+                        "WHERE metric='wind_speed' AND bucket_ms>=? AND bucket_ms<=? "
+                        "ORDER BY bucket_ms DESC LIMIT 1",
+                        (since_ms, now_ms),
+                    ).fetchone()
+                    if fb_ws:
+                        wind_sensor_dev = (str(fb_ws[0]), int(fb_ws[1]))
                 if wind_sensor_dev and wind_units:
                     ws_map = _fetch_series(wind_sensor_dev[0], wind_sensor_dev[1], "wind_speed")
                     if ws_map:
                         wp_sum: dict[int, float] = defaultdict(float)
                         for wu in wind_units:
-                            for ts, pv in _fetch_series(wu["table_name"], wu["idx"], "p").items():
+                            u_series = _fetch_series(wu["table_name"], wu["idx"], "p")
+                            wind_unit_series[wu["dev_id"]] = u_series
+                            for ts, pv in u_series.items():
                                 if ts in ws_map:
                                     wp_sum[ts] += pv
                         common_ts = sorted(wp_sum.keys())
@@ -5434,6 +5699,22 @@ class PortalService:
                             pb[(ts // 300_000) * 300_000].append(v)
                         hydro_pressure_curve = [[ts, round(sum(vs) / len(vs), 2)] for ts, vs in sorted(pb.items())]
 
+        # 2.5 基于模型库真实额定参数与风速-有功配对样本计算理论功率曲线及每台风机劣化预警
+        wind_degradation = self._evaluate_wind_degradation(
+            devices=devices,
+            energy=energy,
+            wind_units=wind_units,
+            ws_map=ws_map if self.history_db.is_file() else {},
+            wind_unit_series=wind_unit_series if self.history_db.is_file() else {},
+        )
+        deg_by_dev = {u["dev_id"]: u for u in wind_degradation.get("units") or ()}
+        for wu in wind_units:
+            du = deg_by_dev.get(wu["dev_id"])
+            if du:
+                wu["degradation_level"] = du["level"]
+                wu["degradation_pct"] = du["degradation_pct"]
+                wu["performance_ratio_pct"] = du["performance_ratio_pct"]
+
         # 3. 整理可供「多测点小多图」勾选的真实设备量测目录
         trend_catalog: list[dict[str, Any]] = []
         priority_metrics = {"p", "soc", "uab", "u", "wind_speed", "irradiance", "pressure", "flow"}
@@ -5467,12 +5748,14 @@ class PortalService:
             "realtime": energy,
             "wind_scatter": {
                 "points": wind_scatter,
+                "theory_curve": wind_degradation.get("theory_curve") or [],
                 "now": (
                     [energy["wind_speed"], energy["wind_kw"]]
                     if energy.get("wind_speed") is not None
                     else None
                 ),
             },
+            "wind_degradation": wind_degradation,
             "pv_scatter": {
                 "points": pv_scatter,
                 "now": (
@@ -5600,3 +5883,454 @@ class PortalService:
         with self._cache_lock:
             self._completeness_cache[span_days] = (time.monotonic(), result)
         return result
+
+    # -------------------- 风机功率曲线劣化预警 --------------------
+    def _evaluate_wind_degradation(
+        self,
+        *,
+        devices: list[dict[str, Any]],
+        energy: dict[str, Any],
+        wind_units: list[dict[str, Any]],
+        ws_map: dict[int, float],
+        wind_unit_series: dict[str, dict[int, float]],
+    ) -> dict[str, Any]:
+        """基于真实风速-有功配对样本与模型库额定参数评估每台风机功率曲线劣化风险。
+
+        理论出力采用标准分段三次功率曲线 P(v) = P_rated * ((v - v_in)/(v_rated - v_in))^3；
+        性能比 PR = 实测均值 / 理论均值，劣化偏差 = (1 - PR) * 100%：
+        - 有效样本 < 5 分钟：insufficient（样本不足，绝不误报）
+        - 劣化偏差 >= 30%：alert（劣化预警）
+        - 劣化偏差 >= 15%：watch（关注）
+        - 其余：normal（正常）
+        """
+        model_params_map = self._read_model_params()[0]
+        derived = compute_polar_derived_metrics(
+            rt=energy,
+            env={},
+            model_params_map=model_params_map,
+            devices=devices,
+        )
+        cut_in = float(derived.get("wind_cut_in_ms") or 3.0)
+        rated_ws = float(derived.get("wind_rated_ms") or 12.0)
+        if rated_ws <= cut_in:
+            rated_ws = cut_in + 9.0
+        cut_out = float(derived.get("wind_cut_out_ms") or 25.0)
+        if cut_out <= rated_ws:
+            cut_out = rated_ws + 10.0
+        total_rated_kw = float(derived.get("wind_rated_kw") or 0.0)
+        unit_count = max(1, len(wind_units))
+        per_unit_rated = (total_rated_kw / unit_count) if total_rated_kw > 0 else None
+
+        def _curve_ratio(v: float) -> float:
+            if v < cut_in or v >= cut_out:
+                return 0.0
+            if v >= rated_ws:
+                return 1.0
+            return ((v - cut_in) / max(0.5, rated_ws - cut_in)) ** 3
+
+        theory_curve: list[list[float]] = []
+        if total_rated_kw > 0:
+            v = 0.0
+            while v <= min(cut_out + 2.0, 28.0) + 1e-6:
+                theory_curve.append([round(v, 1), round(total_rated_kw * _curve_ratio(v), 2)])
+                v += 1.0
+
+        units_out: list[dict[str, Any]] = []
+        counts = {"normal": 0, "watch": 0, "alert": 0, "insufficient": 0}
+        active_min_ws = cut_in + 0.5
+
+        for wu in wind_units:
+            dev_id = wu["dev_id"]
+            u_rated = per_unit_rated
+            # 优先使用该设备自身在 devices.db 中的真实额定功率（兼容带单位字符串如 "50 kW"），若无则回落至风场单机均值
+            mp_list = model_params_map.get(dev_id) or []
+            for p_item in mp_list:
+                pk = str(p_item.get("key") or "").lower()
+                if pk in {"rated_capacity", "p_rated", "rated_power", "pn", "p_max", "p_nom"}:
+                    raw_v = p_item.get("raw_value") if "raw_value" in p_item else p_item.get("value")
+                    tok = str(raw_v).strip().split()[0] if raw_v is not None and str(raw_v).strip() else None
+                    pv = _to_float(tok)
+                    if pv is not None and pv > 0:
+                        u_rated = pv
+                        break
+
+            u_series = wind_unit_series.get(dev_id) or {}
+            paired_ws: list[float] = []
+            paired_act: list[float] = []
+            paired_exp: list[float] = []
+            if u_rated is not None and u_rated > 0 and ws_map and u_series:
+                for ts, p_act in u_series.items():
+                    ws_v = ws_map.get(ts)
+                    if ws_v is None or ws_v < active_min_ws or ws_v >= cut_out:
+                        continue
+                    exp_p = u_rated * _curve_ratio(ws_v)
+                    if exp_p < 0.2:
+                        continue
+                    paired_ws.append(ws_v)
+                    paired_act.append(max(0.0, float(p_act)))
+                    paired_exp.append(exp_p)
+
+            n = len(paired_act)
+            if n < 5 or not paired_exp:
+                level = "insufficient"
+                avg_ws = round(sum(paired_ws) / n, 2) if n > 0 else None
+                act_avg = round(sum(paired_act) / n, 2) if n > 0 else None
+                exp_avg = round(sum(paired_exp) / n, 2) if n > 0 else None
+                pr_pct = None
+                deg_pct = None
+            else:
+                avg_ws = round(sum(paired_ws) / n, 2)
+                act_avg = round(sum(paired_act) / n, 2)
+                exp_avg = round(sum(paired_exp) / n, 2)
+                pr = (sum(paired_act) / sum(paired_exp)) if sum(paired_exp) > 1e-6 else 1.0
+                pr_pct = round(min(200.0, max(0.0, pr * 100.0)), 1)
+                deg_pct = round(max(-100.0, (1.0 - pr) * 100.0), 1)
+                if deg_pct >= 30.0:
+                    level = "alert"
+                elif deg_pct >= 15.0:
+                    level = "watch"
+                else:
+                    level = "normal"
+
+            counts[level] += 1
+            units_out.append({
+                "dev_id": dev_id,
+                "table_name": wu["table_name"],
+                "idx": wu["idx"],
+                "name": wu["name"],
+                "rated_kw": round(u_rated, 2) if u_rated is not None else None,
+                "sample_count": n,
+                "avg_wind_ms": avg_ws,
+                "actual_avg_kw": act_avg,
+                "expected_avg_kw": exp_avg,
+                "performance_ratio_pct": pr_pct,
+                "degradation_pct": deg_pct,
+                "level": level,
+            })
+
+        valid_prs = [float(u["performance_ratio_pct"]) for u in units_out if u.get("performance_ratio_pct") is not None]
+        avg_pr_pct = round(sum(valid_prs) / len(valid_prs), 1) if valid_prs else None
+        if counts["alert"] > 0:
+            health_label = f"劣化预警 ({counts['alert']}台)"
+            health_level = "alert"
+        elif counts["watch"] > 0:
+            health_label = f"需关注 ({counts['watch']}台)"
+            health_level = "watch"
+        elif counts["normal"] > 0:
+            health_label = "风场健康"
+            health_level = "normal"
+        else:
+            health_label = "样本不足"
+            health_level = "insufficient"
+
+        return {
+            "params": {
+                "cut_in_ms": round(cut_in, 2),
+                "rated_ws_ms": round(rated_ws, 2),
+                "cut_out_ms": round(cut_out, 2),
+                "total_rated_kw": round(total_rated_kw, 1) if total_rated_kw > 0 else None,
+            },
+            "summary": {
+                **counts,
+                "avg_pr_pct": avg_pr_pct,
+                "health_label": health_label,
+                "health_level": health_level,
+            },
+            "theory_curve": theory_curve,
+            "units": units_out,
+        }
+
+    def _evaluate_wind_degradation_for_range(self, start_ms: int, end_ms: int) -> dict[str, Any]:
+        """按指定时间区间 [start_ms, end_ms) 从 device_minute_rollup 评估风场功率曲线劣化（供月度归档使用）。"""
+        devices = self._read_all_devices()
+        energy = self._aggregate_energy(devices)
+        wind_units: list[dict[str, Any]] = []
+        wind_sensor_dev: tuple[str, int] | None = None
+        for dev in devices:
+            t = dev["table_name"]
+            idx = int(dev["idx"])
+            name = str(dev["name"] or f"{t}#{idx}")
+            m_map = {m["metric"]: m for m in dev["metrics"]}
+            if t in {"ACGenerator", "DCGenerator"} and ("风电" in name or "风力" in name):
+                wind_units.append({"dev_id": dev["dev_id"], "table_name": t, "idx": idx, "name": name})
+            elif t == "ACWindGen" and wind_sensor_dev is None and "wind_speed" in m_map:
+                wind_sensor_dev = (t, idx)
+        ws_map: dict[int, float] = {}
+        wind_unit_series: dict[str, dict[int, float]] = {}
+        if self.history_db.is_file() and wind_units and start_ms < end_ms:
+            with self._open_history(readonly=True) as conn:
+                if wind_sensor_dev is None:
+                    fb = conn.execute(
+                        "SELECT table_name, idx FROM device_minute_rollup "
+                        "WHERE metric='wind_speed' AND bucket_ms>=? AND bucket_ms<? LIMIT 1",
+                        (start_ms, end_ms),
+                    ).fetchone()
+                    if fb:
+                        wind_sensor_dev = (str(fb[0]), int(fb[1]))
+                if wind_sensor_dev:
+                    for ts, v in conn.execute(
+                        "SELECT bucket_ms, avg_val FROM device_minute_rollup "
+                        "WHERE table_name=? AND idx=? AND metric='wind_speed' AND bucket_ms>=? AND bucket_ms<?",
+                        (wind_sensor_dev[0], wind_sensor_dev[1], start_ms, end_ms),
+                    ).fetchall():
+                        if v is not None and math.isfinite(float(v)):
+                            ws_map[int(ts)] = float(v)
+                    for wu in wind_units:
+                        u_s: dict[int, float] = {}
+                        for ts, v in conn.execute(
+                            "SELECT bucket_ms, avg_val FROM device_minute_rollup "
+                            "WHERE table_name=? AND idx=? AND metric='p' AND bucket_ms>=? AND bucket_ms<?",
+                            (wu["table_name"], wu["idx"], start_ms, end_ms),
+                        ).fetchall():
+                            if v is not None and math.isfinite(float(v)):
+                                u_s[int(ts)] = float(v)
+                        wind_unit_series[wu["dev_id"]] = u_s
+        return self._evaluate_wind_degradation(
+            devices=devices,
+            energy=energy,
+            wind_units=wind_units,
+            ws_map=ws_map,
+            wind_unit_series=wind_unit_series,
+        )
+
+    # -------------------- 自动化月报归档（A4 HTML + CSV + 归档目录索引） --------------------
+    def _monthly_archive_dir(self) -> Path:
+        d = self.history_db.parent / "reports" / "monthly"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    @staticmethod
+    def _validate_month_key(month_str: str | None) -> str:
+        raw = str(month_str or "").strip()
+        if not raw:
+            now = datetime.now().astimezone()
+            return now.strftime("%Y-%m")
+        try:
+            dt = datetime.strptime(raw, "%Y-%m")
+            return dt.strftime("%Y-%m")
+        except ValueError as exc:
+            raise ValueError(f"月份格式应为 YYYY-MM：{raw}") from exc
+
+    def generate_monthly_archive(self, *, month_str: str | None = None, auto: bool = False) -> dict[str, Any]:
+        """生成并落盘指定自然月的 A4 HTML 与 CSV 归档报表，同步登记至 monthly_report_archives。"""
+        month_key = self._validate_month_key(month_str)
+        _, stat_data = self.get_station_statistics(period="month", date_str=month_key, fmt="json", compare="prev_year")
+        if not isinstance(stat_data, dict):
+            raise RuntimeError("月度统计数据生成失败")
+        csv_bytes = self._render_station_statistics_csv(stat_data)
+
+        summary = stat_data.get("summary") or {}
+        buckets = stat_data.get("buckets") or []
+        yoy = stat_data.get("yoy") or {}
+        start_ms = int(stat_data.get("start_ms") or 0)
+        end_ms = int(stat_data.get("end_ms") or 0)
+        valid_days = sum(1 for b in buckets if b.get("has_data"))
+        total_days = max(1, len(buckets))
+        tot_sample_mins = int(summary.get("total_sample_minutes") or 0)
+        expected_mins = max(1, valid_days * 1440) if valid_days > 0 else total_days * 1440
+        completeness_pct = round(min(100.0, tot_sample_mins / expected_mins * 100.0), 1) if valid_days > 0 else None
+
+        # 统计当月真实历史告警总数（按真实列 first_seen_ms / last_seen_ms / recovered_ms）
+        alarm_count = 0
+        if self.history_db.is_file() and start_ms < end_ms:
+            try:
+                with self._open_history(readonly=True) as conn:
+                    row = conn.execute(
+                        "SELECT COUNT(*) FROM alarm_events "
+                        "WHERE first_seen_ms < ? AND COALESCE(recovered_ms, last_seen_ms) >= ?",
+                        (end_ms, start_ms),
+                    ).fetchone()
+                    alarm_count = int(row[0] or 0) if row else 0
+            except sqlite3.Error:
+                LOG.warning("monthly archive alarm_events count failed for %s", month_key, exc_info=True)
+                alarm_count = 0
+
+        # 按归档月时间窗口真实评估当月风机功率曲线劣化
+        try:
+            wind_deg = self._evaluate_wind_degradation_for_range(start_ms, end_ms)
+        except Exception:
+            LOG.warning("monthly archive wind degradation failed for %s", month_key, exc_info=True)
+            wind_deg = {}
+
+        now_ms = int(time.time() * 1000)
+        generated_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        archive_doc = {
+            "month_key": month_key,
+            "generated_at": generated_at,
+            "auto_generated": bool(auto),
+            "summary": {
+                **summary,
+                "diesel_saved_t": summary.get("diesel_saved_tons"),
+            },
+            "yoy": yoy,
+            "buckets": buckets,
+            "valid_days": valid_days,
+            "completeness_pct": completeness_pct,
+            "alarms": {"total_count": alarm_count},
+            "wind_degradation": wind_deg,
+        }
+        html_bytes = render_monthly_archive_html(archive_doc)
+
+        out_dir = self._monthly_archive_dir()
+        html_file = out_dir / f"{month_key}.html"
+        csv_file = out_dir / f"{month_key}.csv"
+        html_file.write_bytes(html_bytes)
+        csv_file.write_bytes(bytes(csv_bytes))
+
+        with self._history_lock, self._open_history() as conn:
+            ensure_extended_history_schema(conn)
+            old = conn.execute(
+                "SELECT created_ms FROM monthly_report_archives WHERE month_key=?",
+                (month_key,),
+            ).fetchone()
+            created_ms = int(old[0]) if old and old[0] else now_ms
+            conn.execute(
+                """
+                INSERT INTO monthly_report_archives (
+                    month_key, created_ms, updated_ms, auto_generated,
+                    total_gen_kwh, total_load_kwh, renewable_kwh, green_ratio_pct,
+                    diesel_saved_t, valid_days, completeness_pct, alarm_count,
+                    html_path, csv_path, summary_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(month_key) DO UPDATE SET
+                    updated_ms=excluded.updated_ms,
+                    auto_generated=excluded.auto_generated,
+                    total_gen_kwh=excluded.total_gen_kwh,
+                    total_load_kwh=excluded.total_load_kwh,
+                    renewable_kwh=excluded.renewable_kwh,
+                    green_ratio_pct=excluded.green_ratio_pct,
+                    diesel_saved_t=excluded.diesel_saved_t,
+                    valid_days=excluded.valid_days,
+                    completeness_pct=excluded.completeness_pct,
+                    alarm_count=excluded.alarm_count,
+                    html_path=excluded.html_path,
+                    csv_path=excluded.csv_path,
+                    summary_json=excluded.summary_json
+                """,
+                (
+                    month_key,
+                    created_ms,
+                    now_ms,
+                    1 if auto else 0,
+                    summary.get("total_gen_kwh"),
+                    summary.get("total_load_kwh"),
+                    summary.get("renewable_kwh"),
+                    summary.get("green_ratio_pct"),
+                    summary.get("diesel_saved_tons"),
+                    valid_days,
+                    completeness_pct,
+                    alarm_count,
+                    str(html_file),
+                    str(csv_file),
+                    json.dumps(summary, ensure_ascii=False),
+                ),
+            )
+            conn.commit()
+
+        return {
+            "month_key": month_key,
+            "created_ms": created_ms,
+            "updated_ms": now_ms,
+            "auto_generated": bool(auto),
+            "total_gen_kwh": summary.get("total_gen_kwh"),
+            "total_load_kwh": summary.get("total_load_kwh"),
+            "renewable_kwh": summary.get("renewable_kwh"),
+            "green_ratio_pct": summary.get("green_ratio_pct"),
+            "diesel_saved_t": summary.get("diesel_saved_tons"),
+            "valid_days": valid_days,
+            "completeness_pct": completeness_pct,
+            "alarm_count": alarm_count,
+            "html_bytes": len(html_bytes),
+            "csv_bytes": len(csv_bytes),
+        }
+
+    def list_monthly_archives(self) -> dict[str, Any]:
+        """列出所有已归档月报记录及历史库中可供归档的月份清单。"""
+        archives: list[dict[str, Any]] = []
+        avail_months: set[str] = set()
+        if self.history_db.is_file():
+            with self._open_history(readonly=True) as conn:
+                try:
+                    rows = conn.execute(
+                        "SELECT month_key, created_ms, updated_ms, auto_generated, "
+                        "total_gen_kwh, total_load_kwh, renewable_kwh, green_ratio_pct, "
+                        "diesel_saved_t, valid_days, completeness_pct, alarm_count, html_path, csv_path "
+                        "FROM monthly_report_archives ORDER BY month_key DESC"
+                    ).fetchall()
+                    for r in rows:
+                        hp = Path(str(r[12] or ""))
+                        cp = Path(str(r[13] or ""))
+                        archives.append({
+                            "month_key": r[0],
+                            "created_ms": int(r[1] or 0),
+                            "updated_ms": int(r[2] or 0),
+                            "auto_generated": bool(r[3]),
+                            "total_gen_kwh": r[4],
+                            "total_load_kwh": r[5],
+                            "renewable_kwh": r[6],
+                            "green_ratio_pct": r[7],
+                            "diesel_saved_t": r[8],
+                            "valid_days": int(r[9] or 0),
+                            "completeness_pct": r[10],
+                            "alarm_count": int(r[11] or 0),
+                            "html_ready": hp.is_file(),
+                            "csv_ready": cp.is_file(),
+                        })
+                except sqlite3.Error:
+                    pass
+                try:
+                    hrs = conn.execute(
+                        "SELECT hour_ms FROM station_hourly_stats WHERE sample_minutes > 0"
+                    ).fetchall()
+                    for (h_ms,) in hrs:
+                        avail_months.add(datetime.fromtimestamp(int(h_ms) / 1000.0).astimezone().strftime("%Y-%m"))
+                except sqlite3.Error:
+                    pass
+        avail_months.add(datetime.now().astimezone().strftime("%Y-%m"))
+        return {
+            "archives": archives,
+            "available_months": sorted(avail_months, reverse=True),
+        }
+
+    def get_monthly_archive_file(self, *, month_str: str, fmt: str = "html") -> tuple[str, str, bytes]:
+        """读取指定月份归档文件（若磁盘尚无对应归档则按需即时生成一次）。"""
+        month_key = self._validate_month_key(month_str)
+        fmt_l = str(fmt or "html").strip().lower()
+        if fmt_l not in {"html", "csv"}:
+            raise ValueError("月报下载格式仅支持 html / csv")
+        out_dir = self._monthly_archive_dir()
+        target = out_dir / f"{month_key}.{fmt_l}"
+        if not target.is_file():
+            self.generate_monthly_archive(month_str=month_key, auto=False)
+        data = target.read_bytes()
+        ctype = "text/html; charset=utf-8" if fmt_l == "html" else "text/csv; charset=utf-8"
+        filename = f"scada-monthly-report-{month_key}.{fmt_l}"
+        return ctype, filename, data
+
+    def auto_archive_completed_months(self) -> list[str]:
+        """自动扫描并归档所有「已结束且有真实历史数据、但尚未归档」的自然月。"""
+        if not self.history_db.is_file():
+            return []
+        curr_month = datetime.now().astimezone().strftime("%Y-%m")
+        candidates: set[str] = set()
+        existing: set[str] = set()
+        with self._open_history(readonly=True) as conn:
+            try:
+                for (h_ms,) in conn.execute(
+                    "SELECT hour_ms FROM station_hourly_stats WHERE sample_minutes > 0"
+                ).fetchall():
+                    mk = datetime.fromtimestamp(int(h_ms) / 1000.0).astimezone().strftime("%Y-%m")
+                    if mk < curr_month:
+                        candidates.add(mk)
+                for (mk,) in conn.execute("SELECT month_key FROM monthly_report_archives").fetchall():
+                    existing.add(str(mk))
+            except sqlite3.Error:
+                return []
+        created: list[str] = []
+        for mk in sorted(candidates - existing):
+            try:
+                self.generate_monthly_archive(month_str=mk, auto=True)
+                created.append(mk)
+            except Exception:
+                LOG.warning("Auto archive monthly report failed for %s", mk, exc_info=True)
+        return created

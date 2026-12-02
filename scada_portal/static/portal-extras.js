@@ -114,7 +114,7 @@
           this.connected = true;
           this.retryMs = 2000;
         };
-        ["hello", "tick", "alarm", "control", "maintenance"].forEach((ev) => {
+        ["hello", "tick", "alarm", "control", "maintenance", "weather"].forEach((ev) => {
           es.addEventListener(ev, (msg) => {
             let data = {};
             try { data = JSON.parse(msg.data || "{}"); } catch (_) {}
@@ -135,6 +135,12 @@
         };
       } catch (_) {
         this.connected = false;
+      }
+    }
+
+    ensureStarted() {
+      if (!this.es && !this.retryTimer && !document.hidden) {
+        this.start();
       }
     }
 
@@ -219,16 +225,18 @@
         return;
       }
       if (activeIdx >= currentFiltered.length) activeIdx = 0;
+      const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       list.innerHTML = currentFiltered
         .map(
           (it, idx) =>
             `<button type="button" class="cmd-item ${idx === activeIdx ? "active" : ""}" data-cmd-idx="${idx}">` +
-            `<span class="cmd-item-group">${tr(it.group || "")}</span>` +
-            `<span class="cmd-item-title">${tr(it.title)}</span>` +
-            `<small class="cmd-item-sub">${it.sub || ""}</small>` +
+            `<span class="cmd-item-group">${escHtml(tr(it.group || ""))}</span>` +
+            `<span class="cmd-item-title">${escHtml(tr(it.title))}</span>` +
+            `<small class="cmd-item-sub">${escHtml(it.sub || "")}</small>` +
             `</button>`
         )
         .join("");
+      list.querySelector(".cmd-item.active")?.scrollIntoView({ block: "nearest" });
       list.querySelectorAll("[data-cmd-idx]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const chosen = currentFiltered[Number(btn.dataset.cmdIdx)];

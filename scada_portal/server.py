@@ -191,6 +191,16 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                         hours=hours_val,
                     ),
                 )
+            if path == "/api/reports/monthly/archive":
+                body = self._read_json_body()
+                month_str = body.get("month")
+                return self._json(
+                    200,
+                    self.service.generate_monthly_archive(
+                        month_str=str(month_str) if month_str is not None else None,
+                        auto=False,
+                    ),
+                )
             if len(parts) == 5 and parts[:2] == ["api", "devices"] and parts[4] == "control":
                 body = self._read_json_body()
                 ctrl = body.get("control")
@@ -236,6 +246,12 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
 
     def _serve_sse(self):
         """建立轻量 SSE 实时事件流，客户端断开或服务关闭时自动回收。"""
+        if self.command == "HEAD":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-store")
+            self.end_headers()
+            return
         q = self.service.event_bus.subscribe()
         if q is None:
             return self._json(503, {"error": "实时订阅连接数已达上限"})
@@ -355,19 +371,32 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 period = (query.get("period") or "day").strip().lower()
                 date_str = query.get("date")
                 fmt = (query.get("format") or "json").strip().lower()
+                compare = (query.get("compare") or "").strip().lower()
                 ctype, data = self.service.get_station_statistics(
                     period=period,
                     date_str=date_str,
                     fmt=fmt,
+                    compare=compare,
                 )
                 if isinstance(data, dict):
                     return self._json(200, data)
                 extra_headers = {}
                 if fmt == "csv":
-                    safe_tag = (date_str or period).replace("/", "-").replace("\\", "-")
+                    safe_tag = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in str(date_str or period))[:32] or period
                     fname = f"scada-stats-{period}-{safe_tag}.csv"
                     extra_headers["Content-Disposition"] = f'attachment; filename="{fname}"'
                 return self._send_bytes(200, ctype, data, extra_headers)
+            if path == "/api/reports/monthly":
+                return self._json(200, self.service.list_monthly_archives())
+            if path == "/api/reports/monthly/download":
+                month_str = (query.get("month") or "").strip()
+                fmt = (query.get("format") or "html").strip().lower()
+                inline = (query.get("inline") or "0").strip().lower() in {"1", "true", "yes"}
+                ctype, fname, raw = self.service.get_monthly_archive_file(month_str=month_str, fmt=fmt)
+                extra = {"Cache-Control": "no-cache"}
+                if not inline:
+                    extra["Content-Disposition"] = f'attachment; filename="{fname}"'
+                return self._send_bytes(200, ctype, raw, extra)
             if path == "/api/analytics":
                 hours = _parse_float(query.get("hours"), "hours", default=24.0)
                 return self._json(200, self.service.get_analytics_snapshot(hours=hours))
@@ -441,15 +470,10 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                     return self._json(200, data)
                 extra_headers = {}
                 if fmt == "csv":
-                    fname = f"scada-daily-report-{date_str or 'today'}.csv"
+                    safe_d = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in str(date_str or "today"))[:32] or "today"
+                    fname = f"scada-daily-report-{safe_d}.csv"
                     extra_headers["Content-Disposition"] = f'attachment; filename="{fname}"'
                 return self._send_bytes(200, ctype, data, extra_headers)
-            if path == "/api/analytics":
-                hours = _parse_float(query.get("hours"), "hours", default=24.0)
-                return self._json(200, self.service.get_analytics_snapshot(hours=hours))
-            if path == "/api/comm/completeness":
-                days = _parse_int(query.get("days"), "days", default=14, min_val=3, max_val=30)
-                return self._json(200, self.service.get_comm_completeness(days=days))
             if path == "/api/alarms/history":
                 limit_val = _parse_int(query.get("limit"), "limit", default=300, min_val=10, max_val=1000)
                 return self._json(200, self.service.get_alarm_history(

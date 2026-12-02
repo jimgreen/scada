@@ -935,6 +935,165 @@ class ScadaPortalTests(unittest.TestCase):
         st_bad, _, _ = http_get(self.httpd.server_port, "/api/manual/download?format=docx")
         self.assertEqual(st_bad, 400)
 
+    def test_full_env_sensors_yoy_wind_degradation_and_monthly_archive(self):
+        """端到端验证：全量环境传感器自动实测、跨年同期对比、风机功率曲线劣化预警与自动化月报归档。"""
+        from datetime import datetime
+        import time
+        import urllib.request
+        from scada_portal.report import default_weather_profile, merge_effective_weather
+
+        svc = self.httpd.service
+
+        # 1. 全量环境传感器自动识别与无缝接管（含 kPa->hPa 换算、覆冰与积雪，严防误读 HydroStorage 氢压）
+        fake_devices = [
+            {
+                "table_name": "HydroStorage",
+                "idx": 1,
+                "name": "集装格式储氢罐-1",
+                "metrics": [{"metric": "pressure", "value": 5.8, "unit": "MPa"}],
+            },
+            {
+                "table_name": "WeatherStation",
+                "idx": 1,
+                "name": "秦岭气象站-1",
+                "metrics": [
+                    {"metric": "ambient_temp", "value": -24.5, "unit": "°C"},
+                    {"metric": "wind_speed", "value": 11.2, "unit": "m/s"},
+                    {"metric": "irradiance", "value": 420.0, "unit": "W/m²"},
+                    {"metric": "air_pressure", "value": 98.4, "unit": "kPa"},
+                    {"metric": "blade_icing", "value": 2, "unit": ""},
+                    {"metric": "snow_condition", "value": "blizzard", "unit": ""},
+                ],
+            },
+        ]
+        measured = svc._extract_measured_env(fake_devices)
+        self.assertEqual(measured["temperature_c"], -24.5)
+        self.assertEqual(measured["wind_speed_ms"], 11.2)
+        self.assertEqual(measured["irradiance_wm2"], 420.0)
+        self.assertEqual(measured["pressure_hpa"], 984.0)
+        self.assertEqual(measured["icing_level"], 2)
+        self.assertEqual(measured["snow_condition"], "blizzard")
+        self.assertTrue(measured["sensor_coverage"]["full_auto"])
+
+        eff = merge_effective_weather(measured, default_weather_profile())
+        self.assertTrue(eff["full_auto_measured"])
+        self.assertEqual(eff["measured_count"], 6)
+        self.assertEqual(eff["preset_label"], "全量自动实测")
+        self.assertEqual(eff["sources"]["pressure"], "measured")
+        self.assertEqual(eff["sources"]["icing_level"], "measured")
+        self.assertEqual(eff["sources"]["snow_condition"], "measured")
+
+        # 2. 跨年同期对比（写入去年同期与今年同期真实小时汇总）
+        tz = datetime.now().astimezone().tzinfo
+        hr_2025 = int(datetime(2025, 11, 10, 12, 0, tzinfo=tz).timestamp() * 1000)
+        hr_2026 = int(datetime(2026, 11, 10, 12, 0, tzinfo=tz).timestamp() * 1000)
+        with svc._history_lock, svc._open_history() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO station_hourly_stats (
+                    hour_ms, wind_kwh, pv_kwh, diesel_kwh, storage_discharge_kwh,
+                    storage_charge_kwh, hydrogen_gen_kwh, electrolyzer_kwh, load_kwh,
+                    peak_load_kw, peak_gen_kw, sample_minutes, updated_ms
+                ) VALUES (?, 80.0, 20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 90.0, 95.0, 105.0, 60, ?)
+                """,
+                (hr_2025, hr_2025),
+            )
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO station_hourly_stats (
+                    hour_ms, wind_kwh, pv_kwh, diesel_kwh, storage_discharge_kwh,
+                    storage_charge_kwh, hydrogen_gen_kwh, electrolyzer_kwh, load_kwh,
+                    peak_load_kw, peak_gen_kw, sample_minutes, updated_ms
+                ) VALUES (?, 95.0, 25.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0, 110.0, 125.0, 60, ?)
+                """,
+                (hr_2026, hr_2026),
+            )
+            conn.commit()
+        with svc._cache_lock:
+            svc._stats_cache.clear()
+
+        st_yoy, _, body_yoy = http_get(self.httpd.server_port, "/api/statistics?period=month&date=2026-11&compare=prev_year")
+        self.assertEqual(st_yoy, 200)
+        yoy_res = json.loads(body_yoy)
+        self.assertTrue(yoy_res["yoy"]["enabled"])
+        self.assertTrue(yoy_res["yoy"]["has_data"])
+        self.assertAlmostEqual(yoy_res["yoy"]["delta"]["total_gen_pct"], 20.0, places=1)
+
+        st_ycsv, _, raw_ycsv = http_get(self.httpd.server_port, "/api/statistics?period=month&date=2026-11&compare=prev_year&format=csv")
+        self.assertEqual(st_ycsv, 200)
+        self.assertIn("去年同期总发电(kWh)", raw_ycsv.decode("utf-8-sig"))
+
+        # 去年无数据时严格返回 has_data=False
+        st_ny, _, body_ny = http_get(self.httpd.server_port, "/api/statistics?period=month&date=2025-11&compare=prev_year")
+        self.assertEqual(st_ny, 200)
+        self.assertFalse(json.loads(body_ny)["yoy"]["has_data"])
+
+        # 3. 风机功率曲线劣化预警（注入 10 分钟 10m/s 风速但仅 1.0kW 异常低出力样本）
+        now_ms = int(time.time() * 1000)
+        base_min = (now_ms // 60000) * 60000 - 20 * 60000
+        with svc._history_lock, svc._open_history() as conn:
+            for k in range(10):
+                b_ms = base_min + k * 60000
+                conn.execute(
+                    "INSERT OR REPLACE INTO device_minute_rollup(bucket_ms, table_name, idx, metric, avg_val, min_val, max_val, sample_count) "
+                    "VALUES (?, 'ACWindGen', 1, 'wind_speed', 10.5, 10.5, 10.5, 1)",
+                    (b_ms,),
+                )
+                conn.execute(
+                    "INSERT OR REPLACE INTO device_minute_rollup(bucket_ms, table_name, idx, metric, avg_val, min_val, max_val, sample_count) "
+                    "VALUES (?, 'ACGenerator', 1, 'p', 1.0, 1.0, 1.0, 1)",
+                    (b_ms,),
+                )
+            conn.commit()
+        with svc._cache_lock:
+            svc._analytics_cache.clear()
+
+        st_an, _, body_an = http_get(self.httpd.server_port, "/api/analytics?hours=24")
+        self.assertEqual(st_an, 200)
+        an_res = json.loads(body_an)
+        self.assertIn("wind_degradation", an_res)
+        self.assertGreater(len(an_res["wind_scatter"].get("theory_curve") or []), 3)
+        deg_units = an_res["wind_degradation"]["units"]
+        self.assertTrue(any(u["level"] == "alert" and (u["degradation_pct"] or 0) >= 30.0 for u in deg_units))
+
+        # 4. 自动化月报归档 + 手动归档 + 列表 + A4 HTML / CSV 下载
+        auto_done = svc.auto_archive_completed_months()
+        self.assertIn("2025-11", auto_done)
+
+        req_post = urllib.request.Request(
+            f"http://127.0.0.1:{self.httpd.server_port}/api/reports/monthly/archive",
+            data=json.dumps({"month": "2026-11"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_post, timeout=10) as resp:
+            st_post = resp.status
+            body_post = resp.read()
+        self.assertEqual(st_post, 200)
+        arch_item = json.loads(body_post)
+        self.assertEqual(arch_item["month_key"], "2026-11")
+        self.assertGreater(arch_item["html_bytes"], 1000)
+
+        st_lst, _, body_lst = http_get(self.httpd.server_port, "/api/reports/monthly")
+        self.assertEqual(st_lst, 200)
+        lst_data = json.loads(body_lst)
+        keys = [it["month_key"] for it in lst_data["archives"]]
+        self.assertIn("2026-11", keys)
+        self.assertIn("2025-11", keys)
+
+        st_dlh, ct_dlh, raw_dlh = http_get(self.httpd.server_port, "/api/reports/monthly/download?month=2026-11&format=html")
+        self.assertEqual(st_dlh, 200)
+        self.assertIn("text/html", ct_dlh)
+        dlh_txt = raw_dlh.decode("utf-8")
+        self.assertIn("2026-11", dlh_txt)
+        self.assertIn("@page", dlh_txt)
+        self.assertIn("风机功率曲线劣化评估摘要", dlh_txt)
+
+        st_dlc, ct_dlc, raw_dlc = http_get(self.httpd.server_port, "/api/reports/monthly/download?month=2026-11&format=csv")
+        self.assertEqual(st_dlc, 200)
+        self.assertIn("text/csv", ct_dlc)
+        self.assertIn("去年同期总发电(kWh)", raw_dlc.decode("utf-8-sig"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -641,16 +641,19 @@ class QinlingScene3D {
     this.pointerDownPos = { x: 0, y: 0 };
     const dom = this.renderer.domElement;
 
-    dom.addEventListener("pointerdown", (e) => {
+    this._onPointerDown = (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.camLerp = null;
       this.tourActive = false;
       this.callbacks.onTourChange?.(false);
-    });
+    };
+    dom.addEventListener("pointerdown", this._onPointerDown);
 
-    dom.addEventListener("pointerup", (e) => {
+    this._onPointerUp = (e) => {
+      if (e.button !== 0) return;
       if (Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y) > 5) return;
       const r = dom.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
       const ndc = new THREE.Vector2(
         ((e.clientX - r.left) / r.width) * 2 - 1,
         -((e.clientY - r.top) / r.height) * 2 + 1
@@ -660,7 +663,8 @@ class QinlingScene3D {
       if (hits.length > 0 && hits[0].object.userData.zoneKey) {
         this.selectZone(hits[0].object.userData.zoneKey);
       }
-    });
+    };
+    dom.addEventListener("pointerup", this._onPointerUp);
 
     this._onKeyDown = (e) => {
       if (!this.active) return;
@@ -677,8 +681,12 @@ class QinlingScene3D {
     this._onKeyUp = (e) => {
       this.keys.delete(e.key.toLowerCase());
     };
+    this._onBlur = () => {
+      this.keys.clear();
+    };
     window.addEventListener("keydown", this._onKeyDown);
     window.addEventListener("keyup", this._onKeyUp);
+    window.addEventListener("blur", this._onBlur);
   }
 
   selectZone(zoneKey) {
@@ -957,11 +965,34 @@ class QinlingScene3D {
   dispose() {
     this.disposed = true;
     this.setActive(false);
+    this.keys.clear();
     this._ro?.disconnect();
+    const dom = this.renderer?.domElement;
+    if (dom) {
+      if (this._onPointerDown) dom.removeEventListener("pointerdown", this._onPointerDown);
+      if (this._onPointerUp) dom.removeEventListener("pointerup", this._onPointerUp);
+    }
     window.removeEventListener("keydown", this._onKeyDown);
     window.removeEventListener("keyup", this._onKeyUp);
+    window.removeEventListener("blur", this._onBlur);
+    this.scene?.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose?.();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap"].forEach((tk) => m[tk]?.dispose?.());
+          m.dispose?.();
+        });
+      }
+    });
     this.controls?.dispose();
     this.renderer?.dispose();
+    this.renderer?.domElement?.remove();
+    this.labelRenderer?.domElement?.remove();
+    this.rotors.length = 0;
+    this.pickables.length = 0;
+    this.flows.clear();
+    this.zoneLabels.clear();
   }
 }
 

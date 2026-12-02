@@ -1976,9 +1976,22 @@ table tbody tr.point-trend-row-active > .point-trend-cell-active {
 
 .status.s1,
 .status.s3,
-.status.s4 {
+.status.s4,
+.badge.warn,
+.badge.under {
   background: var(--warn-soft) !important;
   color: var(--warn) !important;
+}
+
+.badge.danger,
+.badge.over {
+  background: var(--danger-soft) !important;
+  color: var(--danger) !important;
+}
+
+.badge.maint {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
 }
 
 .status.s5,
@@ -2620,6 +2633,28 @@ body[data-points] .point-editor .dialog-head h2,
 [data-theme="glassmorphism"] .database-popup,
 [data-theme="glassmorphism"] .point-trend-menu {
   background: #131E34 !important;
+}
+
+/* 消除 sci-fi-cyan 与 ocean-slate 半透明表面导致吸顶表头/吸底合计行/冻结列滚动透字 */
+[data-theme="sci-fi-cyan"] table thead th,
+[data-theme="sci-fi-cyan"] table tfoot td,
+[data-theme="sci-fi-cyan"] dialog,
+[data-theme="sci-fi-cyan"] select option {
+  background: #0E1B32 !important;
+}
+[data-theme="sci-fi-cyan"] td:first-child,
+[data-theme="sci-fi-cyan"] .sticky-actions {
+  background: #0B162A;
+}
+[data-theme="ocean-slate"] table thead th,
+[data-theme="ocean-slate"] table tfoot td,
+[data-theme="ocean-slate"] dialog,
+[data-theme="ocean-slate"] select option {
+  background: #11233E !important;
+}
+[data-theme="ocean-slate"] td:first-child,
+[data-theme="ocean-slate"] .sticky-actions {
+  background: #0E1D34;
 }
 
 [data-theme="glassmorphism"] tbody tr:nth-child(even),

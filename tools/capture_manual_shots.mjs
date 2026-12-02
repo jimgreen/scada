@@ -147,6 +147,20 @@ const SHOTS = [
     `,
     afterWait: 700,
   },
+  {
+    file: "lab1_s5_monthly_archive.jpg",
+    url: "http://127.0.0.1:8981/statistics",
+    wait: 1600,
+    quality: 78,
+    afterJs: `
+      document.querySelector('#st-compare-yoy')?.click();
+      setTimeout(() => {
+        document.querySelector('#st-monthly-btn')?.click();
+      }, 400);
+    `,
+    waitExpr: `document.querySelectorAll('#ma-tbody tr').length > 0 && !document.querySelector('#ma-tbody').textContent.includes('—')`,
+    afterWait: 500,
+  },
 
   // 示例 2：南极气象单字段补录与暴雪覆冰推演（4 步，仅界面预览不写库）
   {

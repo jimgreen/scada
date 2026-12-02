@@ -2028,6 +2028,48 @@
     ["光", "PV", "ФЭП"],
     // ==================== 软件说明书与下载 ====================
     ["软件说明书", "Software Manual", "Руководство ПО"],
+    ["同期对比", "YoY Compare", "Сравнение г/г"],
+    ["同比", "YoY", "Г/г"],
+    ["去年同期", "Last Year", "Прошлый год"],
+    ["去年同期无记录", "No Prior-Year Data", "Нет данных прошл. года"],
+    ["对比期", "Baseline", "Базовый период"],
+    ["月报归档", "Monthly Archives", "Архив отчётов"],
+    ["月度运行报表归档", "Monthly Operation Report Archives", "Архив месячных отчётов"],
+    ["立即归档", "Archive Now", "Архивировать"],
+    ["已归档", "Archived", "В архиве"],
+    ["归档完成", "Archived", "Готово"],
+    ["正在归档…", "Archiving…", "Архивация…"],
+    ["归档失败", "Archive Failed", "Ошибка архивации"],
+    ["暂无已归档月报，可选择月份立即归档", "No monthly archives yet", "Нет архивных отчётов"],
+    ["预览", "Preview", "Просмотр"],
+    ["有效天数", "Valid Days", "Дней с данными"],
+    ["劣化预警", "Degradation Alert", "Деградация"],
+    ["劣化", "Degraded", "Снижение"],
+    ["关注", "Watch", "Внимание"],
+    ["样本不足", "Insufficient Samples", "Мало данных"],
+    ["全量自动实测", "Full Auto Measured", "Полный автозамер"],
+    ["去年同期总发电", "Prior-Year Gen", "Ген. прошл. года"],
+    ["理论基准", "Theory Ref", "Теор. кривая"],
+    ["实测均值", "Actual Avg", "Факт. среднее"],
+    ["理论参考", "Expected Ref", "Расч. опорное"],
+    ["风场健康", "Wind Fleet Healthy", "ВЭС в норме"],
+    ["点击定位到设备图", "Click to locate in Devices", "Открыть в оборудовании"],
+    ["点击查看该 RTU 四遥测点", "Click to inspect RTU points", "Открыть точки RTU"],
+    ["手工", "Manual", "Ручной"],
+    ["实测", "Measured", "Факт"],
+    ["无光照", "No Irradiance", "Нет солнца"],
+    ["辐照", "Irradiance", "Инсоляция"],
+    ["手动", "Manual", "Ручн."],
+    ["读取中…", "Loading…", "Загрузка…"],
+    ["加载失败", "Load Failed", "Ошибка загрузки"],
+    ["暂无链路", "No Links", "Нет каналов"],
+    ["暂无日志文件", "No Log Files", "Нет файлов логов"],
+    ["无匹配日志文件", "No Matching Logs", "Нет совпадений"],
+    ["当前", "Now", "Сейчас"],
+    ["完整率", "Completeness", "Полнота"],
+    ["发电", "Gen", "Ген."],
+    ["用电", "Load", "Нагр."],
+    ["绿电", "Green", "ВИЭ"],
     ["软件说明书 ↗", "Manual ↗", "Руководство ↗"],
     ["在线阅读", "Read Online", "Читать онлайн"],
     ["下载 HTML", "Download HTML", "Скачать HTML"],
@@ -2584,25 +2626,37 @@
     return fallback !== undefined ? fallback : key;
   }
 
-  function translateString(raw) {
-    if (typeof raw !== "string") return raw;
-    const trimmed = raw.trim();
-    if (!trimmed) return raw;
-    if (currentLang === "zh-CN") return raw;
-    const table = I18N_DICT[currentLang];
-    if (!table) return raw;
+  // 字符串级翻译缓存（按语言分桶，含负缓存避免未命中节点反复扫 99 条正则）
+  const translateCache = { "en-US": new Map(), "ru-RU": new Map() };
+
+  function lookupTranslated(lang, trimmed) {
+    const cache = translateCache[lang];
+    if (cache && cache.has(trimmed)) return cache.get(trimmed);
+    const table = I18N_DICT[lang] || {};
     let translated = null;
     if (Object.prototype.hasOwnProperty.call(table, trimmed)) {
       translated = table[trimmed];
     } else if (/[\u4e00-\u9fff]/.test(trimmed)) {
       for (const [regex, builders] of PATTERN_RULES) {
         const match = trimmed.match(regex);
-        if (match && builders[currentLang]) {
-          translated = builders[currentLang](...match);
+        if (match && builders[lang]) {
+          translated = builders[lang](...match);
           break;
         }
       }
     }
+    if (cache) {
+      if (cache.size > 4000) cache.clear();
+      cache.set(trimmed, translated);
+    }
+    return translated;
+  }
+
+  function translateString(raw) {
+    if (!raw || currentLang === "zh-CN") return raw;
+    const trimmed = raw.trim();
+    if (!trimmed) return raw;
+    const translated = lookupTranslated(currentLang, trimmed);
     if (translated === null || translated === trimmed) return raw;
     const idx = raw.indexOf(trimmed);
     return raw.slice(0, idx) + translated + raw.slice(idx + trimmed.length);
@@ -2610,19 +2664,13 @@
 
   function isTranslatableString(trimmed) {
     if (!trimmed) return false;
-    if (Object.prototype.hasOwnProperty.call(I18N_DICT["en-US"], trimmed)) return true;
-    if (/[\u4e00-\u9fff]/.test(trimmed)) {
-      for (const [regex] of PATTERN_RULES) {
-        if (regex.test(trimmed)) return true;
-      }
-    }
-    return false;
+    return lookupTranslated("en-US", trimmed) !== null;
   }
 
   function translateTextNode(node) {
     if (!node || node.nodeType !== Node.TEXT_NODE) return;
     const parent = node.parentElement;
-    if (!parent || parent.closest("script, style, code, pre, .lb-content, .log-content, #status-json, #schema-json, #ui-lang-select, #ui-theme-select, #ui-prefs-toggle, #ui-prefs-popover, #ui-fullscreen-toggle")) {
+    if (!parent || parent.id === "live-clock" || parent.closest("script, style, code, pre, #live-clock, .lb-content, .log-content, #status-json, #schema-json, #ui-lang-select, #ui-theme-select, #ui-prefs-toggle, #ui-prefs-popover, #ui-fullscreen-toggle")) {
       return;
     }
     const raw = node.nodeValue || "";
@@ -2982,18 +3030,20 @@
       dirtyNodes.clear();
       return;
     }
-    const batch = Array.from(dirtyNodes);
+    const batchSet = new Set(dirtyNodes);
     dirtyNodes.clear();
-    // 剔除已断离 DOM 或已被同批祖先节点覆盖的冗余子节点，避免重复扫描
+    // 沿 parentNode 向上查 O(N * depth)，替代 O(N^2) 两两 contains()
     const roots = [];
-    for (const node of batch) {
+    for (const node of batchSet) {
       if (!node || !node.isConnected) continue;
       let covered = false;
-      for (const other of batch) {
-        if (other !== node && other && other.isConnected && other.nodeType === Node.ELEMENT_NODE && other.contains(node)) {
+      let p = node.parentNode;
+      while (p) {
+        if (batchSet.has(p)) {
           covered = true;
           break;
         }
+        p = p.parentNode;
       }
       if (!covered) roots.push(node);
     }

@@ -80,7 +80,9 @@ POLAR_WEATHER_PRESETS: tuple[dict[str, Any], ...] = (
 )
 
 _PRESET_MAP = {p["key"]: p for p in POLAR_WEATHER_PRESETS}
-_VALID_SNOW = frozenset({"clear", "overcast", "blowing_snow", "blizzard"})
+VALID_SNOW_CONDITIONS = frozenset({"clear", "overcast", "blowing_snow", "blizzard"})
+SNOW_CODE_NUM_MAP = {0: "clear", 1: "overcast", 2: "blowing_snow", 3: "blizzard"}
+_VALID_SNOW = VALID_SNOW_CONDITIONS
 _ICING_LABELS = {0: "无覆冰", 1: "轻度覆冰", 2: "中度覆冰", 3: "重度覆冰"}
 _SNOW_LABELS = {
     "clear": "晴朗",
@@ -200,13 +202,18 @@ def validate_weather_payload(payload: dict[str, Any], current: dict[str, Any] | 
 
 def merge_effective_weather(measured: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
     """将现场实测环境值与人工/预设推演工况合并为生效视图。
-    铁律：现场实测（measured）模式下，数据库未测到的字段严格返回 None，绝不编造默认值。
+    铁律：现场实测（measured）模式下，所有数据库未测到的字段严格返回 None，绝不编造默认值；
+    一旦现场在 scdfe_d 补齐气温、气压、覆冰或积雪传感器映射，实测模式与按需补录模式均自动接管。
     """
     mode = profile.get("mode") or "measured"
     m_temp = measured.get("temperature_c")
     m_wind = measured.get("wind_speed_ms")
     m_irr = measured.get("irradiance_wm2")
     m_pres = measured.get("pressure_hpa")
+    raw_m_icing = measured.get("icing_level")
+    m_icing = int(raw_m_icing) if raw_m_icing is not None else None
+    raw_m_snow = measured.get("snow_condition")
+    m_snow = str(raw_m_snow) if (raw_m_snow is not None and str(raw_m_snow) in _VALID_SNOW) else None
 
     if mode == "manual":
         eff_temp = profile.get("temperature_c") if profile.get("temperature_c") is not None else m_temp
@@ -217,20 +224,38 @@ def merge_effective_weather(measured: dict[str, Any], profile: dict[str, Any]) -
         wind_src = "manual" if profile.get("wind_speed_ms") is not None else ("measured" if m_wind is not None else "unavailable")
         irr_src = "manual" if profile.get("irradiance_wm2") is not None else ("measured" if m_irr is not None else "unavailable")
         pres_src = "manual" if profile.get("pressure_hpa") is not None else ("measured" if m_pres is not None else "unavailable")
-        icing = int(profile["icing_level"]) if profile.get("icing_level") is not None else None
+        if profile.get("icing_level") is not None:
+            icing = int(profile["icing_level"])
+            icing_src = "manual"
+        elif m_icing is not None:
+            icing = m_icing
+            icing_src = "measured"
+        else:
+            icing = None
+            icing_src = "unavailable"
         raw_snow = profile.get("snow_condition")
-        snow = str(raw_snow) if (raw_snow is not None and str(raw_snow) in _VALID_SNOW) else None
+        if raw_snow is not None and str(raw_snow) in _VALID_SNOW:
+            snow = str(raw_snow)
+            snow_src = "manual"
+        elif m_snow is not None:
+            snow = m_snow
+            snow_src = "measured"
+        else:
+            snow = None
+            snow_src = "unavailable"
     else:
         eff_temp = m_temp
         eff_wind = m_wind
         eff_irr = m_irr
         eff_pres = m_pres
+        icing = m_icing
+        snow = m_snow
         temp_src = "measured" if m_temp is not None else "unavailable"
         wind_src = "measured" if m_wind is not None else "unavailable"
         irr_src = "measured" if m_irr is not None else "unavailable"
         pres_src = "measured" if m_pres is not None else "unavailable"
-        icing = None
-        snow = None
+        icing_src = "measured" if m_icing is not None else "unavailable"
+        snow_src = "measured" if m_snow is not None else "unavailable"
 
     # 仅在气温与风速同时存在真实值时计算风寒体感温度（Wind Chill）
     wind_chill_c: float | None = None
@@ -255,9 +280,12 @@ def merge_effective_weather(measured: dict[str, Any], profile: dict[str, Any]) -
         profile.get(k) is not None
         for k in ("temperature_c", "wind_speed_ms", "irradiance_wm2", "pressure_hpa", "icing_level", "snow_condition")
     )
-    has_measured_live = any(src == "measured" for src in (temp_src, wind_src, irr_src, pres_src))
+    all_srcs = (temp_src, wind_src, irr_src, pres_src, icing_src, snow_src)
+    measured_count = sum(1 for src in all_srcs if src == "measured")
+    has_measured_live = measured_count > 0
+    full_auto_measured = (mode == "measured" and measured_count >= 5)
     if preset_key in _PRESET_MAP:
-        preset_label = _PRESET_MAP[preset_key]["label"]
+        preset_label = "全量自动实测" if full_auto_measured else _PRESET_MAP[preset_key]["label"]
     elif mode == "manual" and has_manual_any and has_measured_live:
         preset_label = "实测+补录"
     else:
@@ -282,7 +310,12 @@ def merge_effective_weather(measured: dict[str, Any], profile: dict[str, Any]) -
             "wind_speed": wind_src,
             "irradiance": irr_src,
             "pressure": pres_src,
+            "icing_level": icing_src,
+            "snow_condition": snow_src,
         },
+        "measured_count": measured_count,
+        "total_fields": 6,
+        "full_auto_measured": full_auto_measured,
         "dc_voltage_v": measured.get("dc_voltage_v"),
         "ac_voltage_v": measured.get("ac_voltage_v"),
     }
@@ -730,6 +763,160 @@ def render_daily_report_html(report: dict[str, Any]) -> bytes:
   <table><thead><tr><th>类别</th><th>指标</th><th class="num">数值</th><th>单位</th></tr></thead><tbody>{kpi_rows}</tbody></table>
   <h2>二、关键设备运行台账（共 {len(report.get('devices') or ())} 台）</h2>
   <table><thead><tr><th>设备名称</th><th>类别</th><th>模型主键</th><th class="num">量测有效</th><th class="num">实时有功 (kW)</th><th>状态</th><th class="num">告警</th></tr></thead><tbody>{dev_rows}</tbody></table>
+</body>
+</html>"""
+    return doc.encode("utf-8")
+
+
+def render_monthly_archive_html(archive: dict[str, Any]) -> bytes:
+    """将月度能源统计、跨年同期对比、风机劣化评估与告警摘要渲染为标准 A4 打印版离线 HTML。"""
+    def esc(val: Any) -> str:
+        text = "—" if val is None else str(val)
+        return (
+            text.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+
+    def fmt(val: Any, digits: int = 2, suffix: str = "") -> str:
+        if val is None:
+            return "—"
+        try:
+            f = float(val)
+            return f"{f:.{digits}f}{suffix}"
+        except (TypeError, ValueError):
+            return esc(val)
+
+    month_key = str(archive.get("month_key") or "")
+    generated_at = str(archive.get("generated_at") or "")
+    auto_tag = "自动归档" if archive.get("auto_generated") else "手动归档"
+    summary = archive.get("summary") or {}
+    yoy = archive.get("yoy") or {}
+    buckets = archive.get("buckets") or []
+    wind_deg = archive.get("wind_degradation") or {}
+    alarms = archive.get("alarms") or {}
+
+    # 1. 核心 KPI 行
+    yoy_delta = yoy.get("delta") or {}
+    yoy_has = bool(yoy.get("has_data"))
+
+    def _yoy_cell(key: str) -> str:
+        if not yoy_has:
+            return "去年同期无记录"
+        pct = yoy_delta.get(f"{key}_pct")
+        if pct is None:
+            return "—"
+        sign = "+" if float(pct) > 0 else ""
+        return f"{sign}{float(pct):.1f}%"
+
+    kpi_rows = "".join(
+        f"<tr><td>{esc(name)}</td><td class='num'>{fmt(val, d)}</td><td>{esc(unit)}</td><td class='num'>{esc(yoy_txt)}</td></tr>"
+        for name, val, d, unit, yoy_txt in [
+            ("月度总发电量", summary.get("total_gen_kwh"), 2, "kWh", _yoy_cell("total_gen")),
+            ("月度总用电量", summary.get("total_load_kwh"), 2, "kWh", _yoy_cell("total_load")),
+            ("新能源总发电量", summary.get("renewable_kwh"), 2, "kWh", _yoy_cell("renewable")),
+            ("绿电占比", summary.get("green_ratio_pct"), 1, "%", _yoy_cell("green_ratio")),
+            ("风电累计发电", summary.get("wind_kwh"), 2, "kWh", _yoy_cell("wind")),
+            ("光伏累计发电", summary.get("pv_kwh"), 2, "kWh", _yoy_cell("pv")),
+            ("柴发累计发电", summary.get("diesel_kwh"), 2, "kWh", _yoy_cell("diesel")),
+            ("储能放电 / 充电", f"{fmt(summary.get('storage_discharge_kwh'), 1)} / {fmt(summary.get('storage_charge_kwh'), 1)}", 1, "kWh", "—"),
+            ("氢发 / 制氢耗电", f"{fmt(summary.get('hydrogen_gen_kwh'), 1)} / {fmt(summary.get('electrolyzer_kwh'), 1)}", 1, "kWh", "—"),
+            ("柴油估算节约量", summary.get("diesel_saved_t"), 3, "吨", "—"),
+            ("月度峰值负荷", summary.get("peak_load_kw"), 1, "kW", "—"),
+            ("储能平均 SOC", summary.get("avg_storage_soc"), 1, "%", "—"),
+            ("有效采样天数 / 完整率", f"{archive.get('valid_days', 0)} 天 / {fmt(archive.get('completeness_pct'), 1, '%')}", 1, "—", "—"),
+            ("月度历史告警总数", alarms.get("total_count", 0), 0, "条", "—"),
+        ]
+    )
+
+    # 2. 逐日能源明细
+    day_rows = "".join(
+        "<tr>"
+        f"<td class='mono'>{esc(b.get('label'))}</td>"
+        f"<td class='num'>{fmt(b.get('wind_kwh'), 1)}</td>"
+        f"<td class='num'>{fmt(b.get('pv_kwh'), 1)}</td>"
+        f"<td class='num'>{fmt(b.get('diesel_kwh'), 1)}</td>"
+        f"<td class='num'>{fmt(b.get('storage_discharge_kwh'), 1)}</td>"
+        f"<td class='num'>{fmt(b.get('total_gen_kwh'), 1)}</td>"
+        f"<td class='num'>{fmt(b.get('total_load_kwh'), 1)}</td>"
+        f"<td class='num'>{fmt(b.get('green_ratio_pct'), 1)}</td>"
+        f"<td class='num'>{fmt(b.get('peak_load_kw'), 1)}</td>"
+        f"<td class='num'>{esc(b.get('sample_minutes', 0))}</td>"
+        "</tr>"
+        for b in buckets
+    )
+
+    # 3. 风机功率曲线劣化评估表
+    deg_units = wind_deg.get("units") or []
+    lvl_map = {"normal": "正常", "watch": "关注", "alert": "劣化预警", "insufficient": "样本不足"}
+    deg_rows = "".join(
+        "<tr>"
+        f"<td>{esc(u.get('name'))}</td>"
+        f"<td class='num'>{esc(u.get('sample_count', 0))}</td>"
+        f"<td class='num'>{fmt(u.get('avg_wind_ms'), 2)}</td>"
+        f"<td class='num'>{fmt(u.get('actual_avg_kw'), 2)}</td>"
+        f"<td class='num'>{fmt(u.get('expected_avg_kw'), 2)}</td>"
+        f"<td class='num'>{fmt(u.get('performance_ratio_pct'), 1, '%')}</td>"
+        f"<td class='num'>{fmt(u.get('degradation_pct'), 1, '%')}</td>"
+        f"<td><span class='badge {esc(u.get('level', 'insufficient'))}'>{esc(lvl_map.get(u.get('level'), '—'))}</span></td>"
+        "</tr>"
+        for u in deg_units
+    ) or "<tr><td colspan='8' style='text-align:center;color:#64748b'>暂无足够风速-功率配对采样记录</td></tr>"
+
+    doc = f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>南极秦岭站月度运行归档报表 - {esc(month_key)}</title>
+<style>
+  @page {{
+    size: A4 portrait;
+    margin: 18mm 15mm 18mm 19mm;
+    @top-left {{ content: "南极秦岭站综合能量管理系统 · 月度运行归档报表"; font-size: 8.5pt; color: #64748b; }}
+    @top-right {{ content: "{esc(month_key)} · A4 打印版"; font-size: 8.5pt; color: #64748b; }}
+    @bottom-right {{ content: "第 " counter(page) " 页 / 共 " counter(pages) " 页"; font-size: 8.5pt; color: #334155; }}
+  }}
+  body {{ font-family: "Microsoft YaHei", "Segoe UI", sans-serif; color: #0f172a; margin: 0 auto; max-width: 210mm; padding: 14mm 14mm; font-size: 12.5px; line-height: 1.55; background: #fff; }}
+  h1 {{ margin: 0 0 6px; font-size: 20px; color: #0b192f; border-left: 4px solid #0284c7; padding-left: 10px; }}
+  .meta {{ color: #475569; margin-bottom: 14px; font-size: 11.5px; }}
+  h2 {{ margin: 16px 0 8px; font-size: 14px; color: #0369a1; border-bottom: 1.5px solid #0284c7; padding-bottom: 4px; break-after: avoid; }}
+  table {{ width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 11.5px; }}
+  thead {{ display: table-header-group; }}
+  tr {{ break-inside: avoid; }}
+  th, td {{ border: 1px solid #cbd5e1; padding: 4.5px 7px; text-align: left; vertical-align: middle; }}
+  th {{ background: #f1f5f9; font-weight: 600; }}
+  tbody tr:nth-child(even) td {{ background: #f8fafc; }}
+  .num {{ text-align: right; font-variant-numeric: tabular-nums; font-family: Consolas, monospace; }}
+  .mono {{ font-family: Consolas, monospace; font-size: 11px; }}
+  .badge {{ display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; }}
+  .badge.normal {{ background: #dcfce7; color: #166534; }}
+  .badge.watch {{ background: #fef3c7; color: #92400e; }}
+  .badge.alert {{ background: #fee2e2; color: #991b1b; }}
+  .badge.insufficient {{ background: #f1f5f9; color: #64748b; }}
+  .note {{ padding: 8px 10px; border-left: 3px solid #0284c7; background: #f0f9ff; font-size: 11.5px; color: #0c4a6e; margin-top: 8px; }}
+  @media print {{ body {{ padding: 0; max-width: none; font-size: 9.5pt; }} table {{ font-size: 8.5pt; }} }}
+</style>
+</head>
+<body>
+  <h1>南极秦岭站综合能量管理系统 · {esc(month_key)} 月度运行归档报表</h1>
+  <div class="meta">归档月份：{esc(month_key)} &nbsp;|&nbsp; 归档方式：{esc(auto_tag)} &nbsp;|&nbsp; 生成时间：{esc(generated_at)} &nbsp;|&nbsp; 对比口径：{esc(yoy.get('prev_label') or '去年同期')}</div>
+  <h2>一、月度能源核心指标与跨年同期对比</h2>
+  <table>
+    <thead><tr><th>统计指标</th><th class="num">本月实绩</th><th>单位</th><th class="num">同比变化</th></tr></thead>
+    <tbody>{kpi_rows}</tbody>
+  </table>
+  <h2>二、风机功率曲线劣化评估摘要</h2>
+  <table>
+    <thead><tr><th>风机名称</th><th class="num">有效样本(分)</th><th class="num">平均风速(m/s)</th><th class="num">实测均值(kW)</th><th class="num">理论参考(kW)</th><th class="num">性能比 PR</th><th class="num">劣化偏差</th><th>评估状态</th></tr></thead>
+    <tbody>{deg_rows}</tbody>
+  </table>
+  <h2>三、当月逐日能源统计明细</h2>
+  <table>
+    <thead><tr><th>日期</th><th class="num">风电(kWh)</th><th class="num">光伏(kWh)</th><th class="num">柴发(kWh)</th><th class="num">储能放(kWh)</th><th class="num">总发电(kWh)</th><th class="num">总用电(kWh)</th><th class="num">绿电(%)</th><th class="num">峰荷(kW)</th><th class="num">采样(分)</th></tr></thead>
+    <tbody>{day_rows}</tbody>
+  </table>
+  <div class="note">数据真实性声明：本归档报表 100% 基于 SQLite 历史库 <code>station_hourly_stats</code> 与 <code>device_minute_rollup</code> 真实采样汇总生成，无采样时段以 <code>—</code> 留白，严禁补假数。</div>
 </body>
 </html>"""
     return doc.encode("utf-8")

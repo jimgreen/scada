@@ -1789,13 +1789,18 @@
             </div>
 
             <div class="st-tool-right">
+              <label class="chk st-yoy-chk" title="叠加去年同期发电曲线与同比涨跌">
+                <input type="checkbox" id="st-compare-yoy" /> 同期对比
+              </label>
               <span class="st-range-chip" id="st-avail-range" title="历史库真实数据覆盖范围">—</span>
+              <button type="button" class="btn secondary xs" id="st-monthly-btn">月报归档</button>
               <button type="button" class="btn secondary xs" id="st-export-csv">导出 CSV</button>
             </div>
           </div>
 
           <div class="st-kpi-strip" id="st-kpi-strip">
             <div class="st-kpi"><span>总发电</span><strong id="st-k-gen">—</strong></div>
+            <div class="st-kpi" id="st-k-yoy-wrap" hidden><span>同比</span><strong id="st-k-yoy">—</strong></div>
             <div class="st-kpi"><span>总用电</span><strong id="st-k-load">—</strong></div>
             <div class="st-kpi"><span>绿电占比</span><strong id="st-k-green" class="c-ok">—</strong></div>
             <div class="st-kpi"><span>风电</span><strong id="st-k-wind">—</strong></div>
@@ -2062,6 +2067,7 @@
       <form id="weather-form" novalidate>
         <div class="limit-dialog-head">
           <h3 id="weather-dialog-title">南极气象与环境工况</h3>
+          <span class="wx-cov-pill" id="wx-cov-pill" title="现场已自动接入环境传感器数量">—</span>
           <div class="wx-mode-seg" id="wx-mode-seg" role="group" aria-label="气象数据来源">
             <button type="button" class="active" data-wx-mode="measured">现场实测</button>
             <button type="button" data-wx-mode="manual">工况推演</button>
@@ -2197,6 +2203,38 @@
           <button type="submit" class="btn primary" id="wx-apply">应用生效</button>
         </div>
       </form>
+    </dialog>
+
+    <!-- 自动化与手动月度运行报表归档弹窗 -->
+    <dialog id="monthly-archive-dialog" class="limit-dialog monthly-archive-dialog" aria-labelledby="ma-dialog-title">
+      <div class="limit-dialog-head">
+        <h3 id="ma-dialog-title">月度运行报表归档</h3>
+        <button type="button" class="btn secondary" id="ma-close" aria-label="关闭">×</button>
+      </div>
+      <div class="ma-toolbar">
+        <select id="ma-month-select" aria-label="选择归档月份"></select>
+        <button type="button" class="btn primary xs" id="ma-generate-btn">立即归档</button>
+        <span class="ma-status" id="ma-status"></span>
+      </div>
+      <div class="ma-table-wrap">
+        <table class="ma-table">
+          <thead>
+            <tr>
+              <th>月份</th>
+              <th>方式</th>
+              <th class="num">总发电</th>
+              <th class="num">总用电</th>
+              <th class="num">绿电</th>
+              <th class="num">完整率</th>
+              <th class="num">告警</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="ma-tbody">
+            <tr><td colspan="8" class="ma-empty">—</td></tr>
+          </tbody>
+        </table>
+      </div>
     </dialog>
   </body>
 </html>

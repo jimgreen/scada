@@ -174,17 +174,23 @@
       return pad.top + (1 - (v - dom.minV) / Math.max(1e-9, dom.maxV - dom.minV)) * plotH;
     };
 
-    // 检查静态底图离屏缓存，滑动十字准星时直接复用
+    // 检查静态底图离屏缓存，滑动十字准星时直接复用（纳入主题、限值与首末点防残留旧图）
     const cacheKey = [
       targetW,
       targetH,
       axisMode,
       minT,
       maxT,
+      document.documentElement.dataset.theme || "",
       palette.axis,
       palette.grid,
       document.documentElement.lang,
-      visible.map((s) => `${s.key || s.metric}:${s.points.length}:${s.points[s.points.length - 1][0]}:${s.points[s.points.length - 1][1]}`).join("|"),
+      visible
+        .map(
+          (s) =>
+            `${s.key || s.metric}:${s.color || ""}:${s.dashed ? 1 : 0}:${s.min_limit ?? ""}:${s.max_limit ?? ""}:${s.points.length}:${s.points[0][0]}:${s.points[s.points.length - 1][0]}:${s.points[s.points.length - 1][1]}`
+        )
+        .join("|"),
     ].join("#");
 
     const cid = canvas.id || "default-trend";
@@ -404,7 +410,11 @@
         ctx.strokeStyle = palette.tooltipBorder;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(bx, by, boxW, boxH, 6);
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(bx, by, boxW, boxH, 6);
+        } else {
+          ctx.rect(bx, by, boxW, boxH);
+        }
         ctx.fill();
         ctx.stroke();
 

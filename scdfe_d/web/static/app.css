@@ -389,7 +389,7 @@ html[data-color-scheme="dark"] body[data-module="d"] {
 
 /* 顶栏：复刻 scada_portal 流光底边与紧凑不重叠布局 */
 body[data-module="d"] .workbench-topbar {
-  height: 50px;
+  height: 56px;
   padding: 0 14px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg-surface, #081529) 94%, transparent) 0%, color-mix(in srgb, var(--bg-surface, #081529) 76%, transparent) 100%);
   border-bottom: 1px solid color-mix(in srgb, var(--accent, #00e5ff) 28%, transparent);
@@ -405,7 +405,7 @@ body[data-module="d"] .workbench-brand .brand-icon {
 }
 body[data-module="d"] .workbench-topbar .header-tools {
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   gap: 8px;
 }
 body[data-module="d"] #jump-portal-link {
@@ -429,14 +429,14 @@ body[data-module="d"] #jump-portal-link:hover {
 body[data-module="d"] .workbench-shell,
 body[data-module="d"] .workbench-shell.layout-first-hidden {
   grid-template-columns: minmax(0, 1fr) !important;
-  height: calc(100dvh - 50px);
+  height: calc(100dvh - 56px);
 }
 body[data-module="d"] .workbench-shell > .layout-resizer {
   display: none !important;
 }
 .dk-edge-trigger {
   position: fixed;
-  top: 50px;
+  top: 56px;
   left: 0;
   bottom: 0;
   width: 14px;

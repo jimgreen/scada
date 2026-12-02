@@ -3476,21 +3476,32 @@ class DeviceStore:
             raise
 
         dispatch_ms = res["dispatch_ms"]
-        with self.connection() as con:
-            con.execute("BEGIN IMMEDIATE")
-            con.execute(
-                f"""UPDATE {_quote_table(table)} SET
-                    {_quote_col(ctrl)}=?,
-                    {_quote_col(ctrl + '_cmd_time')}=?,
-                    {_quote_col(ctrl + '_cmd_status')}=?,
-                    {_quote_col(ctrl + '_cmd_ack_time')}=NULL
-                WHERE idx=?""",
-                (norm_val, dispatch_ms, CTRL_STATUS_PENDING, idx),
-            )
-
+        # 写宽表前先在互斥锁内预置基线，防止 Collector 并发将本机下发误判为外部新指令二次转发
         with self._mutex:
+            prev_baseline = self._control_baseline.get((table, idx, ctrl))
             self._control_baseline[(table, idx, ctrl)] = (norm_val, dispatch_ms)
             self._control_baseline_ready = True
+        try:
+            with self.connection() as con:
+                con.execute("BEGIN IMMEDIATE")
+                con.execute(
+                    f"""UPDATE {_quote_table(table)} SET
+                        {_quote_col(ctrl)}=?,
+                        {_quote_col(ctrl + '_cmd_time')}=?,
+                        {_quote_col(ctrl + '_cmd_status')}=?,
+                        {_quote_col(ctrl + '_cmd_ack_time')}=NULL
+                    WHERE idx=?""",
+                    (norm_val, dispatch_ms, CTRL_STATUS_PENDING, idx),
+                )
+        except Exception:
+            with self._mutex:
+                if prev_baseline is None:
+                    self._control_baseline.pop((table, idx, ctrl), None)
+                else:
+                    self._control_baseline[(table, idx, ctrl)] = prev_baseline
+            raise
+
+        with self._mutex:
             self._pending_controls[(table, idx, ctrl)] = dict(
                 source_database=source_db,
                 source=source,
@@ -3814,9 +3825,13 @@ class DeviceStore:
                         f"时标={final_cmd_time} 源时标={dispatch_ms}",
                     )
 
+                concurrent_ext_write = False
                 if changes_by_row:
                     with self.connection(_writer=_writer) as con:
                         con.execute("BEGIN IMMEDIATE")
+                        before_ver = con.execute("PRAGMA data_version").fetchone()[0]
+                        if before_ver != cur_ver:
+                            concurrent_ext_write = True
                         self._write_device_updates(con, changes_by_row)
                         cur_ver = con.execute("PRAGMA data_version").fetchone()[0]
                 with self._mutex:
@@ -3829,7 +3844,8 @@ class DeviceStore:
                     if changes_by_row:
                         self._overview_cache = None
                 if _control_state is not None:
-                    _control_state["scan_key"] = (cur_ver, epoch)
+                    # 若写回前检测到外部并发写入，保留旧 scan_key 强制下拍复扫避免漏检新指令
+                    _control_state["scan_key"] = None if concurrent_ext_write else (cur_ver, epoch)
 
         # 2. 轮询在途待回执指令的 scdfe_c 执行结果（cmd_handle_time >= dispatch_ms 或超时）
         with self._mutex:
@@ -3945,12 +3961,17 @@ class DeviceStore:
                             )
 
             if ack_updates:
+                prev_scan_ver = _control_state.get("scan_key")[0] if (_control_state and _control_state.get("scan_key")) else None
+                ack_ext_write = False
                 with self.connection(_writer=_writer) as con:
                     con.execute("BEGIN IMMEDIATE")
+                    before_ack_ver = con.execute("PRAGMA data_version").fetchone()[0]
+                    if prev_scan_ver is not None and before_ack_ver != prev_scan_ver:
+                        ack_ext_write = True
                     self._write_device_updates(con, ack_updates)
                     ack_ver = con.execute("PRAGMA data_version").fetchone()[0]
                 if _control_state is not None:
-                    _control_state["scan_key"] = (ack_ver, self._config_epoch)
+                    _control_state["scan_key"] = None if ack_ext_write else (ack_ver, self._config_epoch)
                 with self._mutex:
                     for key in resolved_keys:
                         cur_p = self._pending_controls.get(key)
