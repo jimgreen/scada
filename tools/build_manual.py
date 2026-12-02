@@ -83,7 +83,7 @@ def render_lab_section(
 
 
 def build_labs_html() -> str:
-    """构建第 5 章全部 8 个实战示例教学（共 30 步，每步均配独立真实操作截图）。"""
+    """构建第 5 章全部 8 个实战示例教学（共 31 步，每步均配独立真实操作截图）。"""
     labs = [
         render_lab_section(
             lab_id="lab-1",
@@ -134,25 +134,25 @@ def build_labs_html() -> str:
                     "点顶栏右上角气象胶囊，打开配置弹窗",
                     "在门户任意页面，点顶部右侧显示风速气温的小胶囊（例如 <code>--°C · 10.2m/s</code>），会弹出「南极气象与环境工况」窗口。默认处于「现场实测」态，已接传感器的项标着绿色 <code>实测</code>，没接的标着 <code>未接入</code>。",
                     "lab2_s1_open.jpg",
-                    "图 5-5（第 1 步）打开气象工况弹窗，清楚区分已接入传感器与未接入项",
+                    "图 5-6（第 1 步）打开气象工况弹窗，清楚区分已接入传感器与未接入项",
                 ),
                 (
                     "只改「环境气温」一项，让风速和辐照继续走实测",
                     "保持瞬时风速（<code>10.24 m/s</code>）和太阳辐照（<code>294.3 W/m²</code>）原封不动，只在「环境气温」里填入 <code>-25</code>（或直接点下面快捷按钮 <code>-20°</code>）。你会看到气温变成 <code>手工</code>，风速/辐照仍保持 <code>实测</code>，底栏马上算出风寒体感 <code>-40.3 °C</code>、电储温容 <code>80.8%</code>、采暖增荷 <code>+44.0 kW</code>。",
                     "lab2_s2_single_field.jpg",
-                    "图 5-6（第 2 步）单字段补录气温 -25°C，风速与辐照仍维持现场实测不覆盖",
+                    "图 5-7（第 2 步）单字段补录气温 -25°C，风速与辐照仍维持现场实测不覆盖",
                 ),
                 (
                     "切「工况推演」并点「暴雪」预设，提前看极端天气压力",
                     "点右上角 <strong>「工况推演」</strong>，再点快捷预设 <strong>「暴雪」</strong>（自动填入 -31°C、21 m/s、重度覆冰、暴雪积雪）。底栏立刻翻红提示「极端气候保供 · 极寒重冰保供 · 启动采暖与柴发备载」，风寒压到 <code>-53.4 °C</code>、采暖增荷飙到 <code>+71.0 kW</code>，点「应用生效」即可让全站大屏按推演口径联动显示。",
                     "lab2_s3_blizzard.jpg",
-                    "图 5-7（第 3 步）加载「暴雪」极端预设，底部实时给出风电覆冰、温容与采暖评估",
+                    "图 5-8（第 3 步）加载「暴雪」极端预设，底部实时给出风电覆冰、温容与采暖评估",
                 ),
                 (
                     "演练结束点左下角「恢复实测」，还原真实状态",
                     "推演看完了千万别忘还原：点左下角绿色框标出的 <strong>「恢复实测」</strong>，所有手工填过的数字会立刻清掉，未接传感器的项重新回到 <code>--</code>，绝不把演练假数留在值班大屏上。",
                     "lab2_s4_restore.jpg",
-                    "图 5-8（第 4 步）点击左下角「恢复实测」一键清空手工推演值",
+                    "图 5-9（第 4 步）点击左下角「恢复实测」一键清空手工推演值",
                 ),
             ],
             expect="补录单项时不冻结其它在线传感器；推演时预警与采暖增荷立即重算；点「恢复实测」后全站立刻退回纯实测口径。",
@@ -167,25 +167,25 @@ def build_labs_html() -> str:
                     "进潮流图放大局部，点击目标设备弹详情卡片",
                     "按快捷键 <code>5</code> 打开「潮流图」，用滚轮或顶栏 <code>+</code> 放大关心的母线与风机/变流器支路，直接点击图元，旁边会弹出该设备的实时卡片，支持图钉钉住，也能点 <strong>「日曲线 →」</strong> 一键跳到设备图。",
                     "lab3_s1_pf_zoom.jpg",
-                    "图 5-9（第 1 步）潮流图放大并点击设备图元，弹出实时状态与跳转卡片",
+                    "图 5-10（第 1 步）潮流图放大并点击设备图元，弹出实时状态与跳转卡片",
                 ),
                 (
                     "把鼠标停在任意量测数字上，直接看微趋势浮窗",
                     "不想离开接线图时，直接把鼠标挪到接线图上任意一行量测数值上（比如直流母线 <code>750.00 V</code>），马上弹出迷你趋势窗口。窗口里能直接点 <strong>「当分 / 当时 / 当日」</strong> 和左右箭头翻看波动，同时把 RTU 点号和上下限一起列出来。",
                     "lab3_s2_pf_microtrend.jpg",
-                    "图 5-10（第 2 步）鼠标悬停量测数值呼出微趋势浮窗，原地切换分/时/日看波形",
+                    "图 5-11（第 2 步）鼠标悬停量测数值呼出微趋势浮窗，原地切换分/时/日看波形",
                 ),
                 (
                     "进设备图搜设备，点量测卡片上的限值胶囊在线改阈值",
                     "按 <code>6</code> 进「设备图」，在左侧框里搜 <code>风电</code> 并点选 <code>交流风电-1</code>。右侧「有功功率」卡片右下角有个写着 <code>-5 ~ 12.12</code> 的小胶囊，点一下就会弹出上下限修改框，改完点「保存」直接写回 <code>scdfe_d.db</code> 并记入审计（后端会自动拦截下限 ≥ 上限的误输入）。",
                     "lab3_s3_dev_limit.jpg",
-                    "图 5-11（第 3 步）点击量测卡片限值按钮弹出上下限编辑窗（演示界面未改库）",
+                    "图 5-12（第 3 步）点击量测卡片限值按钮弹出上下限编辑窗（演示界面未改库）",
                 ),
                 (
                     "勾「昨日同比」并点「+ 对比」，把多台设备曲线叠在一张图里",
                     "切到光伏或其他设备后，点右上角 <strong>「+ 对比」</strong> 把关心的设备加入对比池（最多 8 条），再勾上曲线区顶部的 <strong>「昨日同比」</strong>。画布会自动开左右双 Y 轴适配不同单位，鼠标在图上按住一拖就能框选放大细节。",
                     "lab3_s4_dev_compare.jpg",
-                    "图 5-12（第 4 步）叠加多台设备曲线并开启「昨日同比」与自动双 Y 轴对比",
+                    "图 5-13（第 4 步）叠加多台设备曲线并开启「昨日同比」与自动双 Y 轴对比",
                 ),
             ],
             expect="悬停微趋势不跳页即可查近况；限值修改立即在曲线中画出警戒虚线；多设备叠加与昨日同比在同一时间轴对齐。",
@@ -200,25 +200,25 @@ def build_labs_html() -> str:
                     "进「3D 站区」点「极夜」，在全景下看 7 大区域实时功率",
                     "点左侧「监控大屏 → 3D 站区」，等约 1 秒离线 3D 引擎加载完，点右上角 <strong>「极夜」</strong>。南极星空飘雪和暖光南十字星主楼立马切出来，7 个悬浮标签实时显示总发、总荷、绿电率、风机、光伏、储能 SOC 和储氢压力。",
                     "lab4_s1_3d_night.jpg",
-                    "图 5-13（第 1 步）3D 站区切换「极夜」全景，一屏查看 7 大区域实时浮标",
+                    "图 5-14（第 1 步）3D 站区切换「极夜」全景，一屏查看 7 大区域实时浮标",
                 ),
                 (
                     "点顶栏「储能」机位（或直接点储能舱），右侧滑出 8 组电池明细",
                     "点击顶部机位 <strong>「储能」</strong> 或直接用鼠标点场景里的电化学储能舱，镜头会平滑推近，右侧自动滑出检视面板，列出储能总功率（<code>164.4 kW</code>）、平均 SOC（<code>79.9%</code>）以及 8 套交/直流电池各自功率；点其中任意一行可直接跳去设备图。",
                     "lab4_s2_3d_bess.jpg",
-                    "图 5-14（第 2 步）切至储能舱视角，右侧面板直接列出 8 套储能单元 SOC 与功率",
+                    "图 5-15（第 2 步）切至储能舱视角，右侧面板直接列出 8 套储能单元 SOC 与功率",
                 ),
                 (
                     "进「专项分析 → 储能与氢能」，核查 ΔSOC 压差与制氢工艺链",
                     "切到左侧「监控大屏 → 专项分析」，点 <strong>「储能与氢能」</strong> 页签。左上看 8 套储能柱条和全站最大 <code>ΔSOC</code>（判断有没有单组掉队），右上看动态 SVG 工艺图里电制氢功率、产氢流量、储氢罐压力（MPa）和燃料电池状态，下面看 24 小时双轴走势。",
                     "lab4_s3_an_h2bess.jpg",
-                    "图 5-15（第 3 步）同屏核对 8 组储能均衡矩阵、氢能工艺流向与 24h 曲线",
+                    "图 5-16（第 3 步）同屏核对 8 组储能均衡矩阵、氢能工艺流向与 24h 曲线",
                 ),
                 (
                     "切「多测点小多图」，移动光标触发 6 张图同步十字准星读数",
                     "点第三个页签 <strong>「多测点小多图」</strong>，左边目录树已经默认勾好 6 个核心测点（最多可勾 8 个）。把鼠标挪到任意一条曲线上，<strong>全部 6 张小图会同时出现竖向虚线十字准星</strong>，右上角标出精确时刻（如 <code>05:58:33</code>），每一行左侧同步刷新那个时刻的数值；右上角点「导出 CSV」就能把对齐好的数据带走。",
                     "lab4_s4_an_multi_crosshair.jpg",
-                    "图 5-16（第 4 步）多测点小多图联动十字准星，6 项关键物理量同一时刻对齐读数",
+                    "图 5-17（第 4 步）多测点小多图联动十字准星，6 项关键物理量同一时刻对齐读数",
                 ),
             ],
             expect="3D 抽屉里的数字与专项分析、设备图完全一致；切离 3D 页面后浏览器自动停掉 3D 渲染循环，不占风扇和电量。",
@@ -233,25 +233,25 @@ def build_labs_html() -> str:
                     "进告警中心勾「按 RTU 折叠」，把告警风暴压成清晰摘要",
                     "按快捷键 <code>7</code> 进入「告警中心」，勾上顶栏的 <strong>「按 RTU 折叠」</strong>。原本几百条同一 RTU 的通信异常会立刻收拢成一条汇总行（显示涉及台数和点位数），想看细项随时点行末展开，也可以勾「隐藏挂牌」把正在检修的设备暂时滤掉。",
                     "lab5_s1_alarm_filter.jpg",
-                    "图 5-17（第 1 步）启用「按 RTU 折叠」把批量通信异常归并，避免刷屏干扰判断",
+                    "图 5-18（第 1 步）启用「按 RTU 折叠」把批量通信异常归并，避免刷屏干扰判断",
                 ),
                 (
                     "点单条告警的「确认」，填上操作人和处置备注",
                     "展开或取消折叠后，点某条告警右侧的 <strong>「确认」</strong>，会弹出备注对话框。填上自己的名字（如 <code>值班员-张工</code>）和现场核实说明，点确认就会持久化写进 <code>alarm_events</code> 表，就算重启服务这条确认记录也不会丢。",
                     "lab5_s2_alarm_ack_dlg.jpg",
-                    "图 5-18（第 2 步）单条告警确认弹窗，强制记录操作人与现场核实备注",
+                    "图 5-19（第 2 步）单条告警确认弹窗，强制记录操作人与现场核实备注",
                 ),
                 (
                     "点左下角小锁解锁「值班控调」，切到设备「就地指令」页签",
                     "平时门户默认锁在「只读监盘」态，防止手滑误点。真要发指令时，先点左侧栏最下方那把 <strong>锁形按钮</strong>（变橙色代表已解锁），再进「设备图」选中设备点 <strong>「就地指令」</strong>，就能看到该设备的遥控（YK 合/分）和遥调（YT 设定值及限值范围）。点下发前还会再弹一次确认框。",
                     "lab5_s3_ctrl_unlock.jpg",
-                    "图 5-19（第 3 步）解锁值班控调后进入「就地指令」，查看遥控合分与遥调限值",
+                    "图 5-20（第 3 步）解锁值班控调后进入「就地指令」，查看遥控合分与遥调限值",
                 ),
                 (
                     "点左下角时钟图标，拉开「操作审计」抽屉核对流水",
                     "操作完后，点锁形按钮旁边的 <strong>时钟图标</strong>，右侧会滑出「操作审计」抽屉。谁在什么时间改了哪台设备的限值、发了哪条遥控/遥调、回执成没成功，这里按时间倒序一笔一笔全记着，点右上角「刷新」随时核对。",
                     "lab5_s4_audit_drawer.jpg",
-                    "图 5-20（第 4 步）打开右侧「操作审计」抽屉，回溯每一笔控调与改限留痕",
+                    "图 5-21（第 4 步）打开右侧「操作审计」抽屉，回溯每一笔控调与改限留痕",
                 ),
             ],
             expect="锁着时发不出任何控制指令；告警确认与控调操作全部落盘留痕，重启不丢；交接班直接拉审计抽屉就能对账。",
@@ -266,19 +266,19 @@ def build_labs_html() -> str:
                     "进「设备采集总览」，调整采集周期并盯紧单批耗时",
                     "点门户顶栏齿轮图标打开 <code>http://127.0.0.1:8980/</code>。首页顶部卡片一眼列出 222 台设备、650 项点表映射和 395 项控调点；在高亮框出来的周期框里可改 <code>1–60 秒</code> 采集间隔并保存，下方曲线实时画出最近 40 批采集耗时（ms），确保采集节拍远大于实际耗时。",
                     "lab6_s1_d_interval.jpg",
-                    "图 5-21（第 1 步）在 scdfe_d 设备采集总览检查点表规模、周期设置与批次耗时",
+                    "图 5-22（第 1 步）在 scdfe_d 设备采集总览检查点表规模、周期设置与批次耗时",
                 ),
                 (
                     "进「量测与参数」，按设备表筛选并勾选批量改参数",
                     "点左侧「设备量测 → 量测与参数」，选好设备表（如 <code>ACGenerator</code>）和设备名，能直接看到当前值、前次值、源时标、质量状态、人工禁用与权重。想批量调多个测点时，先在行内勾选或改完，点「仅看待保存」核对一遍草稿，确认无误再整批提交。",
                     "lab6_s2_d_meas_batch.jpg",
-                    "图 5-22（第 2 步）按实体宽表核查测点质量与源时标，支持勾选草稿整批提交",
+                    "图 5-23（第 2 步）按实体宽表核查测点质量与源时标，支持勾选草稿整批提交",
                 ),
                 (
                     "进「设备控制 → 指令下发」，核对 YK/YT 闭锁与回执状态",
                     "切到左侧「设备控制 → 指令下发」，可以集中看到所有可控点的当前禁用闭锁开关、上下限边界和下发队列状态。调测前先确认禁用位有没有放开、限值有没有设反，下发后在同一张表里就能看到回执结果。",
                     "lab6_s3_d_controls.jpg",
-                    "图 5-23（第 3 步）集中核查遥控/遥调闭锁状态、限值边界与执行回执",
+                    "图 5-24（第 3 步）集中核查遥控/遥调闭锁状态、限值边界与执行回执",
                 ),
             ],
             expect="采集周期改完立即按新节拍跑且写库持久化；量测批量修改前可只看改动草稿防误改；超限或禁用闭锁指令会被后端直接拦住。",
@@ -293,25 +293,25 @@ def build_labs_html() -> str:
                     "进「通信图 → RTU 与通信通道」，先看哪台 RTU 掉线或错帧多",
                     "按快捷键 <code>8</code> 进入「通信图」，最上面几张卡片直接标出每台 RTU 在线还是离线、健康率多少；下面两张表分别列出每个 RTU 的规约（如 IEC-104）、点数以及对应通信通道的收发帧数、错帧数和最近心跳时间。",
                     "lab7_s1_comm_rtu.jpg",
-                    "图 5-24（第 1 步）在通信图总览检查各 RTU 在线状态、收发错帧与心跳",
+                    "图 5-25（第 1 步）在通信图总览检查各 RTU 在线状态、收发错帧与心跳",
                 ),
                 (
                     "切「四遥数据」页签，逐点核对 YC / YX 原始值与刷新时间",
                     "点第二个页签 <strong>「四遥数据」</strong>，顶部可以按 RTU、按 <code>YC / YX / YT / YK</code> 分类以及关键字搜点号。点进去直接看到每个点的原始值、工程值、质量状态和最后一次更新时间戳，一眼分清是现场没发数，还是换算系数配错了。",
                     "lab7_s2_comm_points.jpg",
-                    "图 5-25（第 2 步）按 RTU 与四遥类型逐点核对原始值、工程值与刷新时标",
+                    "图 5-26（第 2 步）按 RTU 与四遥类型逐点核对原始值、工程值与刷新时标",
                 ),
                 (
                     "切「数据完整率」，看 14 天彩色热力图定位哪天丢了数据",
                     "点第三个页签 <strong>「数据完整率」</strong>（支持切近 7 / 14 / 30 天）。行是 15 组核心设备，列是日期：绿色 <code>≥95%</code> 代表全天采样很稳，黄色 <code>80–95%</code> 说明断过一阵，红色 <code>&lt;80%</code> 要重点查，没开采集的日期灰显 <code>—</code>。鼠标停在任意格上能看到具体采了多少分钟。",
                     "lab7_s3_comm_heat.jpg",
-                    "图 5-26（第 3 步）用 14 天采样完整率热力矩阵一眼定位异常日期与设备组",
+                    "图 5-27（第 3 步）用 14 天采样完整率热力矩阵一眼定位异常日期与设备组",
                 ),
                 (
                     "进「运行日志」，在左侧「年 → 月」目录树里按文件名过滤日志",
                     "按快捷键 <code>9</code> 进「运行日志」，左侧自动把历史日志按 <strong>年份 → 月份</strong> 归好类。直接在左上角文件名框里敲关键词（比如 <code>portal</code> 或 <code>control</code>），树里瞬间只剩匹配文件，点开即可按进程、级别、RX/TX 报文方向和关键字继续细查。",
                     "lab7_s4_logs_filter.jpg",
-                    "图 5-27（第 4 步）在年-月目录树输入文件名关键词快速锁定并检索目标日志",
+                    "图 5-28（第 4 步）在年-月目录树输入文件名关键词快速锁定并检索目标日志",
                 ),
             ],
             expect="顺着链路 → 四遥 → 完整率 → 日志 4 步走下来，几分钟内就能说清楚是网络断了、RTU 没报数，还是程序报错。",
@@ -326,19 +326,19 @@ def build_labs_html() -> str:
                     "按 Ctrl+K 呼出命令面板，打两个字直达页面、设备或说明书",
                     "不管当前在哪个页面，按 <code>Ctrl + K</code>（或点左下角 <code>&gt;_</code> 图标）就会弹出全局命令面板。输入设备名、页面名或者 <code>说明</code>，上下方向键选中按 <code>Enter</code> 就能秒跳页面，甚至直接触发 HTML / PDF 说明书下载。",
                     "lab8_s1_cmd_palette.jpg",
-                    "图 5-28（第 1 步）按 Ctrl+K 打开命令面板，输入关键词直达视图、设备或说明书下载",
+                    "图 5-29（第 1 步）按 Ctrl+K 打开命令面板，输入关键词直达视图、设备或说明书下载",
                 ),
                 (
                     "点顶栏地球图标，随时切中文 / EN / RU 和 14 套亮暗主题",
                     "点右上角地球图标，马上展开语言和主题面板：上面一行一键切 <code>中文 / EN / RU</code> 三语且页面不刷新；下面下拉框里有 6 套浅色主题（白天大太阳用极地冰蓝、护眼暖纸不反光）和 8 套暗色主题（夜班值守用科幻电光青、北欧极夜不刺眼）。",
                     "lab8_s2_theme_lang.jpg",
-                    "图 5-29（第 2 步）展开顶栏语言与主题面板，实时切换三语与 14 套亮/暗配色",
+                    "图 5-30（第 2 步）展开顶栏语言与主题面板，实时切换三语与 14 套亮/暗配色",
                 ),
                 (
                     "把侧边栏缩成 58px 图标轨腾出屏幕，并从顶栏书本图标下说明书",
                     "笔记本或窄屏盯大屏时，点左侧栏顶部第三个图标把侧栏收成 58px 极窄图标轨（鼠标靠上去照样会弹出二级菜单），右侧监控画面立刻宽出一大截；想查手册或发给同事看时，点顶栏右上角 <strong>书本图标</strong>，就能直接在线看，或者一键下载离线 HTML / PDF。",
                     "lab8_s3_rail_manual.jpg",
-                    "图 5-30（第 3 步）侧边栏折叠为 58px 图标轨，并展开顶栏「软件说明书」下载菜单",
+                    "图 5-31（第 3 步）侧边栏折叠为 58px 图标轨，并展开顶栏「软件说明书」下载菜单",
                 ),
             ],
             expect="侧栏模式、主题配色和语言会自动记住，下次打开浏览器沿用；离线 HTML 和 PDF 说明书随时可点开或下载分享。",
@@ -348,7 +348,7 @@ def build_labs_html() -> str:
 
 
 def build_manual_html() -> str:
-    """构建 11 章平实通俗、含 50 张真实高清截图的离线 HTML 软件说明书。"""
+    """构建 11 章平实通俗、含 51 张真实高清截图的离线 HTML 软件说明书。"""
     build_date = datetime.now().strftime("%Y-%m-%d")
 
     shots = {
@@ -676,19 +676,21 @@ def build_manual_html() -> str:
       color: #0369a1;
       scroll-margin-top: 66px;
     }
-    p { margin: 0 0 10px; color: var(--ink-2); }
-    ul, ol { margin: 0 0 12px; padding-left: 20px; color: var(--ink-2); }
+    p { margin: 0 0 10px; color: var(--ink-2); overflow-wrap: anywhere; word-break: break-word; }
+    ul, ol { margin: 0 0 12px; padding-left: 20px; color: var(--ink-2); overflow-wrap: anywhere; word-break: break-word; }
     li { margin-bottom: 5px; }
     li strong { color: var(--ink); }
 
     code {
       font-family: var(--mono);
-      font-size: 12.2px;
-      padding: 1px 5px;
+      font-size: 12px;
+      padding: 1px 4px;
       border-radius: 4px;
       background: var(--subtle);
       color: #0f172a;
       border: 1px solid #e2e8f0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     pre {
       margin: 10px 0 14px;
@@ -696,12 +698,16 @@ def build_manual_html() -> str:
       border-radius: 8px;
       background: #0f172a;
       color: #e2e8f0;
+      max-width: 100%;
       overflow-x: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.8px;
       line-height: 1.55;
     }
-    pre code { background: none; border: 0; color: inherit; padding: 0; }
+    pre code { background: none; border: 0; color: inherit; padding: 0; overflow-wrap: anywhere; }
 
     /* 提示框 */
     .callout {
@@ -742,22 +748,37 @@ def build_manual_html() -> str:
       color: var(--ink-2);
     }
 
-    /* 表格 */
+    /* 表格（固定布局 + 强制长串折行，严防超出 A4 纸面版心） */
     table {
       width: 100%;
+      max-width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       margin: 10px 0 16px;
-      font-size: 12.6px;
+      font-size: 12.4px;
     }
     th, td {
-      padding: 7px 10px;
+      padding: 7px 9px;
       border: 1px solid var(--line);
       text-align: left;
       vertical-align: middle;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     th { background: #f1f5f9; color: #0f172a; font-weight: 600; }
     tbody tr:nth-child(even) td { background: #f8fafc; }
-    .mono { font-family: var(--mono); font-size: 12px; }
+    .mono {
+      font-family: var(--mono);
+      font-size: 11.6px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    td code {
+      font-size: 11.4px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-all;
+    }
 
     /* 架构 SVG 框 */
     .arch-figure {
@@ -972,10 +993,10 @@ def build_manual_html() -> str:
         color: #0f172a;
       }
       .m-topbar, .m-toc { display: none !important; }
-      .m-shell { display: block; margin: 0; padding: 0; max-width: none; }
+      .m-shell { display: block; margin: 0; padding: 0; max-width: 100%; width: 100%; }
       .m-doc {
-        width: auto;
-        max-width: none;
+        width: 100%;
+        max-width: 100%;
         border: 0;
         border-radius: 0;
         box-shadow: none;
@@ -1003,14 +1024,23 @@ def build_manual_html() -> str:
         break-after: avoid;
         page-break-after: avoid;
       }
-      p, ul, ol { margin-bottom: 7px; }
+      p, ul, ol { margin-bottom: 7px; overflow-wrap: anywhere; }
       li { margin-bottom: 3px; }
-      table { font-size: 8.8pt; margin: 7px 0 11px; }
+      code { font-size: 8.2pt; padding: 0.5px 3px; }
+      table {
+        width: 100%;
+        max-width: 100%;
+        table-layout: fixed;
+        font-size: 8.4pt;
+        margin: 7px 0 11px;
+      }
       thead { display: table-header-group; }
       tr { break-inside: avoid; page-break-inside: avoid; }
-      th, td { padding: 4px 6px; }
-      pre, .callout, .feat-card, .arch-figure { break-inside: avoid; page-break-inside: avoid; }
-      pre { font-size: 8.4pt; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; }
+      th, td { padding: 4px 5.5px; overflow-wrap: anywhere; word-break: break-word; }
+      .mono { font-size: 8pt; }
+      td code { font-size: 7.9pt; word-break: break-all; }
+      pre, .callout, .feat-card, .arch-figure { break-inside: avoid; page-break-inside: avoid; max-width: 100%; }
+      pre { font-size: 8pt; padding: 7px 9px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
       .shot-fig { margin: 5px 0 9px; padding: 4px; }
       .shot-fig img { max-height: 92mm; }
       .shot-fig.step-fig img { max-height: 75mm; }
@@ -1455,7 +1485,7 @@ def build_manual_html() -> str:
       </ul>
       <table>
         <thead>
-          <tr><th style="width:140px">快捷键</th><th>干嘛用</th><th style="width:140px">快捷键</th><th>干嘛用</th></tr>
+          <tr><th style="width:19%">快捷键</th><th style="width:31%">干嘛用</th><th style="width:19%">快捷键</th><th style="width:31%">干嘛用</th></tr>
         </thead>
         <tbody>
           <tr><td class="mono">1 ~ 9</td><td>依次切首页 / 极地管控 / 态势 / 流向 / 潮流 / 设备 / 告警 / 通信 / 日志</td><td class="mono">0 / R</td><td><code>0</code> 直达「统计报表」，<code>R</code> 立即刷新当前页</td></tr>
@@ -1470,7 +1500,7 @@ def build_manual_html() -> str:
       <p>写这条规矩是因为监控软件最怕「表面看着全有数，其实全是默认值或估算假数」。在本软件里，数据分四层存，每一层只存真采上来的记录：</p>
       <table>
         <thead>
-          <tr><th style="width:190px">库 / 表名</th><th style="width:110px">粒度 / 留多久</th><th>存什么东西</th></tr>
+          <tr><th style="width:28%">库 / 表名</th><th style="width:16%">粒度 / 留多久</th><th style="width:56%">存什么东西</th></tr>
         </thead>
         <tbody>
           <tr><td class="mono">scdfe_d.db 实体宽表</td><td>最新快照</td><td>按设备类型建表（如 <code>ACGenerator</code>、<code>DCStorageGen</code>、<code>HydroStorage</code>），每个量测带 8 列（当前值/质量/上次值/源时标/人工禁用/权重/RTU/点号）加 2 列上下限，控调点带 9 列闭锁和回执状态。</td></tr>
@@ -1490,7 +1520,7 @@ def build_manual_html() -> str:
       <h3>8.1 综合监控门户（scada_portal · 8981）</h3>
       <table>
         <thead>
-          <tr><th style="width:76px">方法</th><th style="width:248px">接口路径</th><th>用途与常用参数</th></tr>
+          <tr><th style="width:12%">方法</th><th style="width:36%">接口路径</th><th style="width:52%">用途与常用参数</th></tr>
         </thead>
         <tbody>
           <tr><td class="mono">GET</td><td class="mono">/api/health</td><td>查服务活没活、当前场景、各数据库就绪态、SSE 连接数与历史库摘要。</td></tr>
@@ -1543,14 +1573,14 @@ python -m unittest tests.test_scada_portal tests.test_scdfe_d_controls tests.tes
       <h2 id="sec-10">10. 出了常见毛病怎么查</h2>
       <table>
         <thead>
-          <tr><th style="width:180px">看到的现象</th><th style="width:230px">多半是什么原因</th><th>按什么顺序排查</th></tr>
+          <tr><th style="width:26%">看到的现象</th><th style="width:32%">多半是什么原因</th><th style="width:42%">按什么顺序排查</th></tr>
         </thead>
         <tbody>
           <tr><td>全站数字都显示 <code>—</code>，或量测健康率掉到 <code>0%</code></td><td><code>scdfe_d</code> 后台采集没开，或者源库 <code>scdfe_c.db</code> 太久没刷时间戳被判超时无效。</td><td>先开 <code>http://127.0.0.1:8980/</code> 看采集是不是停了；再进门户「通信图」查哪台 RTU 断链或心跳停走。</td></tr>
           <tr><td>气温 / 气压 / 覆冰显示 <code>—</code></td><td>现场还没接对应传感器，程序按规矩留空不编数。</td><td>真需要评估采暖或覆冰时，点顶栏气象胶囊单独补填那一项就行，不想补就让它保持 <code>—</code>。</td></tr>
           <tr><td>统计报表里某几个小时或某几天是空的</td><td>那段时间没开采集，或者刚升级完后台还在补算历史小时表。</td><td>稍等几秒刷新一下，再去「通信图 → 数据完整率」看看那几天到底采了多少分钟。</td></tr>
           <tr><td>更新代码后网页样子没变</td><td>浏览器还缓存着旧版 JS/CSS 文件。</td><td>按 <code>Ctrl + F5</code> 强刷缓存，并确认 <code>8980</code> 和 <code>8981</code> 两个后台进程都重启过了。</td></tr>
-          <tr><td>改完功能想重新生成说明书和截图</td><td>界面更新后需要同步刷新这 50 张截图与离线文档。</td><td>确保双端开着，依次跑 <code>node tools/capture_manual_shots.mjs</code> 和 <code>python -B tools/build_manual.py</code>，<code>docs/</code> 里的 HTML 和 PDF 就会自动更新。</td></tr>
+          <tr><td>改完功能想重新生成说明书和截图</td><td>界面更新后需要同步刷新这 51 张截图与离线文档。</td><td>确保双端开着，依次跑 <code>node tools/capture_manual_shots.mjs</code> 和 <code>python -B tools/build_manual.py</code>，<code>docs/</code> 里的 HTML 和 PDF 就会自动更新。</td></tr>
         </tbody>
       </table>
 
