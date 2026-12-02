@@ -438,7 +438,7 @@ def build_manual_html() -> str:
       font-weight: 800;
       font-size: 13px;
     }
-    .m-bar-actions { display: flex; align-items: center; gap: 8px; }
+    .m-bar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .m-btn {
       display: inline-flex;
       align-items: center;
@@ -452,18 +452,21 @@ def build_manual_html() -> str:
       font-size: 12.5px;
       font-weight: 500;
       text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .m-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: #38bdf8; }
     .m-btn.primary { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
     .m-btn.primary:hover { background: #0369a1; }
 
-    /* 主体左右分栏 */
+    /* 主体左右分栏：左侧快捷目录 + 右侧标准 A4（210mm）所见即所得纸面 */
     .m-shell {
       display: grid;
-      grid-template-columns: 262px minmax(0, 1fr);
-      max-width: 1320px;
+      grid-template-columns: 248px minmax(0, 210mm);
+      justify-content: center;
+      max-width: calc(248px + 210mm + 52px);
       margin: 18px auto 44px;
-      gap: 18px;
+      gap: 20px;
       padding: 0 16px;
     }
     .m-toc {
@@ -488,71 +491,169 @@ def build_manual_html() -> str:
     }
     .m-toc a {
       display: block;
-      padding: 4px 8px;
+      padding: 3.5px 8px;
       border-radius: 6px;
-      font-size: 12.3px;
+      font-size: 12px;
       line-height: 1.45;
       color: var(--ink-2);
       text-decoration: none;
     }
     .m-toc a:hover { background: var(--accent-soft); color: var(--accent); }
-    .m-toc a.sub { padding-left: 18px; font-size: 11.7px; color: var(--ink-3); }
+    .m-toc a.sub { padding-left: 16px; font-size: 11.4px; color: var(--ink-3); }
 
-    /* 正文纸张容器 */
+    /* 正文 A4 纸张容器（210mm 宽，预留左 20mm 装订边） */
     .m-doc {
+      width: 210mm;
+      max-width: 100%;
       background: var(--paper);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 34px 40px 44px;
-      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 18mm 16mm 20mm 20mm;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.09);
       min-width: 0;
     }
 
-    /* 封面卡片 */
+    /* A4 正式独立封面（第 1 页） */
     .m-cover {
-      padding: 26px 28px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #0b192f 0%, #102a4c 62%, #0c4a6e 100%);
-      color: #f8fafc;
-      margin-bottom: 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 248mm;
+      padding: 16mm 14mm 14mm;
+      border-radius: 6px;
+      border: 1.5px solid #0c4a6e;
+      background:
+        linear-gradient(180deg, #0b192f 0%, #0b192f 42mm, #ffffff 42mm, #ffffff 100%);
+      color: var(--ink);
+      margin-bottom: 18px;
+      page-break-after: always;
+      break-after: page;
+    }
+    .m-cover-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #e0f2fe;
+      padding-bottom: 8mm;
     }
     .m-cover-tag {
       display: inline-block;
-      padding: 2px 10px;
+      padding: 3px 10px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.2);
-      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.22);
+      border: 1px solid rgba(56, 189, 248, 0.5);
       color: #7dd3fc;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 600;
       letter-spacing: 0.06em;
+    }
+    .m-cover-docno {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #cbd5e1;
+    }
+    .m-cover-main {
+      padding: 20mm 0 12mm;
+      text-align: left;
+    }
+    .m-cover-kicker {
+      font-size: 13px;
+      font-weight: 600;
+      color: #0284c7;
+      letter-spacing: 0.08em;
       margin-bottom: 10px;
     }
     .m-cover h1 {
-      margin: 0 0 8px;
-      font-size: 25px;
-      line-height: 1.3;
-      color: #ffffff;
+      margin: 0 0 14px;
+      font-size: 27px;
+      line-height: 1.32;
+      color: #0b192f;
+      border-left: 5px solid #0284c7;
+      padding-left: 14px;
     }
-    .m-cover p {
-      margin: 0 0 16px;
-      font-size: 13.6px;
-      color: #cbd5e1;
-      max-width: 780px;
+    .m-cover-sub {
+      margin: 0 0 22px;
+      font-size: 13.5px;
+      line-height: 1.75;
+      color: #334155;
     }
     .m-meta-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+      margin-bottom: 16px;
     }
     .m-meta-item {
       padding: 9px 12px;
-      border-radius: 8px;
-      background: rgba(15, 23, 42, 0.42);
-      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid var(--line);
     }
-    .m-meta-item span { display: block; font-size: 11px; color: #94a3b8; }
-    .m-meta-item strong { display: block; font-size: 13px; color: #f8fafc; margin-top: 2px; }
+    .m-meta-item span { display: block; font-size: 11px; color: #64748b; }
+    .m-meta-item strong { display: block; font-size: 12.8px; color: #0f172a; margin-top: 2px; font-family: var(--mono); }
+    .m-sign-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 0;
+      font-size: 11.8px;
+    }
+    .m-sign-table th, .m-sign-table td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .m-sign-table th { background: #f1f5f9; width: 16%; font-weight: 600; }
+    .m-sign-table td { width: 34%; height: 28px; background: #ffffff; }
+    .m-cover-foot {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.2px;
+      color: #64748b;
+    }
+
+    /* 纸质打印专用目录页（第 2 页，便于装订后直接翻阅） */
+    .print-toc {
+      padding: 6px 0 12px;
+      page-break-after: always;
+      break-after: page;
+    }
+    .print-toc-title {
+      margin: 0 0 12px;
+      padding-bottom: 7px;
+      font-size: 18px;
+      color: #0b192f;
+      border-bottom: 2px solid var(--accent);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .print-toc-title span { font-size: 11.5px; font-weight: 400; color: var(--ink-3); }
+    .print-toc-cols {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 18px;
+    }
+    .ptoc-item {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 3.5px 0;
+      border-bottom: 1px dotted #cbd5e1;
+      text-decoration: none;
+      color: var(--ink);
+      font-size: 12.2px;
+      font-weight: 600;
+    }
+    .ptoc-item.sub {
+      padding-left: 14px;
+      font-size: 11.4px;
+      font-weight: 400;
+      color: var(--ink-2);
+    }
+    .ptoc-item:hover { color: var(--accent); }
 
     /* 标题与正文 */
     h2 {
@@ -664,30 +765,37 @@ def build_manual_html() -> str:
     .arch-figure svg { width: 100%; max-width: 820px; height: auto; }
     .arch-cap { margin-top: 6px; font-size: 12px; color: var(--ink-3); }
 
-    /* 实景截图块 */
+    /* 实景截图块（按 A4 纸面黄金高度控高居中，兼顾清晰度与紧凑分页） */
     .shot-fig {
-      margin: 10px 0 18px;
-      padding: 8px;
+      margin: 8px 0 14px;
+      padding: 6px;
       border: 1px solid var(--line-strong);
-      border-radius: 10px;
+      border-radius: 8px;
       background: #f8fafc;
+      text-align: center;
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .shot-fig img {
       display: block;
-      width: 100%;
+      margin: 0 auto;
+      max-width: 100%;
+      width: auto;
+      max-height: 92mm;
       height: auto;
-      border-radius: 6px;
+      border-radius: 5px;
       border: 1px solid #cbd5e1;
       background: #040a17;
     }
+    .shot-fig.step-fig img {
+      max-height: 76mm;
+    }
     .shot-fig figcaption {
-      margin-top: 7px;
-      font-size: 12px;
+      margin-top: 5px;
+      font-size: 11.4px;
       color: var(--ink-3);
       text-align: center;
-      line-height: 1.45;
+      line-height: 1.4;
     }
 
     /* 实战示例教学卡片（每步带图） */
@@ -791,33 +899,125 @@ def build_manual_html() -> str:
       flex-wrap: wrap;
     }
 
-    @media (max-width: 980px) {
-      .m-shell { grid-template-columns: 1fr; }
+    @media screen and (max-width: 1120px) {
+      .m-shell { grid-template-columns: 1fr; max-width: 210mm; }
       .m-toc { position: static; max-height: none; }
-      .m-doc { padding: 20px 18px 28px; }
-      .m-meta-grid, .feat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .m-doc { width: 100%; padding: 20px 18px 28px; }
+      .m-cover { min-height: auto; }
+      .print-toc-cols, .m-meta-grid, .feat-grid { grid-template-columns: 1fr; }
     }
 
-    /* 打印与 PDF 排版规则 */
-    @page { size: A4; margin: 12mm 11mm; }
+    /* ==================== 标准 A4 纵向印刷/打印规则 ==================== */
+    @page {
+      size: A4 portrait;
+      /* 上 19mm / 右 15mm / 下 18mm / 左 20mm（左侧预留装订余量） */
+      margin: 19mm 15mm 18mm 20mm;
+      @top-left {
+        content: "南极秦岭站综合能量管理系统（SCADA）软件说明书";
+        font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+        border-bottom: 0.6pt solid #cbd5e1;
+        padding-bottom: 3px;
+        margin-bottom: 6px;
+      }
+      @top-right {
+        content: "A4 打印版 · QINLING-SCADA";
+        font-family: Consolas, "Microsoft YaHei", sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+        border-bottom: 0.6pt solid #cbd5e1;
+        padding-bottom: 3px;
+        margin-bottom: 6px;
+      }
+      @bottom-left {
+        content: "南极秦岭站综合能源微电网运维手册";
+        font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+        border-top: 0.6pt solid #cbd5e1;
+        padding-top: 3px;
+        margin-top: 6px;
+      }
+      @bottom-right {
+        content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
+        font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 8.5pt;
+        font-weight: 600;
+        color: #334155;
+        border-top: 0.6pt solid #cbd5e1;
+        padding-top: 3px;
+        margin-top: 6px;
+      }
+    }
+    @page :first {
+      margin: 14mm 15mm 14mm 20mm;
+      @top-left { content: none; border: none; }
+      @top-right { content: none; border: none; }
+      @bottom-left { content: none; border: none; }
+      @bottom-right { content: none; border: none; }
+    }
+
     @media print {
-      body { background: #ffffff; font-size: 11.6px; line-height: 1.56; }
+      body {
+        background: #ffffff;
+        font-size: 10pt;
+        line-height: 1.56;
+        color: #0f172a;
+      }
       .m-topbar, .m-toc { display: none !important; }
       .m-shell { display: block; margin: 0; padding: 0; max-width: none; }
-      .m-doc { border: 0; box-shadow: none; padding: 0; }
+      .m-doc {
+        width: auto;
+        max-width: none;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        padding: 0;
+      }
+      .m-cover {
+        min-height: 265mm;
+        margin: 0;
+        padding: 14mm 12mm 12mm;
+      }
       .m-cover, .shot-fig, th, tbody tr:nth-child(even) td, .callout, .feat-card,
       .lab-card, .lab-tag, .lab-expect, .step-item, .step-num, .arch-figure, pre {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
-      h2 { margin-top: 16px; font-size: 14.5px; }
-      h3 { margin-top: 12px; font-size: 12.4px; }
-      table { font-size: 10.6px; }
-      th, td { padding: 4.5px 6px; }
-      .shot-fig { margin: 6px 0 10px; padding: 5px; }
-      .shot-fig figcaption { font-size: 10px; margin-top: 4px; }
-      .step-item { padding: 8px 10px; }
-      .page-break { page-break-before: always; }
+      h2 {
+        margin: 14px 0 8px;
+        font-size: 13.5pt;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      h3 {
+        margin: 10px 0 6px;
+        font-size: 11.2pt;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      p, ul, ol { margin-bottom: 7px; }
+      li { margin-bottom: 3px; }
+      table { font-size: 8.8pt; margin: 7px 0 11px; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; page-break-inside: avoid; }
+      th, td { padding: 4px 6px; }
+      pre, .callout, .feat-card, .arch-figure { break-inside: avoid; page-break-inside: avoid; }
+      pre { font-size: 8.4pt; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; }
+      .shot-fig { margin: 5px 0 9px; padding: 4px; }
+      .shot-fig img { max-height: 92mm; }
+      .shot-fig.step-fig img { max-height: 75mm; }
+      .shot-fig figcaption { font-size: 8.5pt; margin-top: 3px; }
+      .lab-card { margin: 8px 0 14px; padding: 10px 12px; }
+      .lab-head { break-after: avoid; page-break-after: avoid; margin-bottom: 6px; padding-bottom: 6px; }
+      .lab-intro { margin-bottom: 8px; font-size: 9.4pt; }
+      .step-list { gap: 8px; }
+      .step-item { padding: 7px 9px 6px; }
+      .step-head { margin-bottom: 3px; }
+      .step-desc { margin-bottom: 5px; font-size: 9.2pt; }
+      .lab-expect { margin-top: 8px; padding: 6px 9px; font-size: 9pt; }
+      .page-break { page-break-before: always; break-before: page; }
     }
   </style>
 </head>
@@ -825,10 +1025,11 @@ def build_manual_html() -> str:
   <header class="m-topbar">
     <div class="m-brand">
       <span class="m-badge">Q</span>
-      <span>南极秦岭站综合能量管理系统（SCADA）· 软件说明书</span>
+      <span>南极秦岭站综合能量管理系统（SCADA）· 软件说明书（A4 打印版）</span>
     </div>
     <div class="m-bar-actions">
-      <a class="m-btn primary" href="/api/manual/download?format=pdf">下载 PDF</a>
+      <span style="font-size:11.5px;color:#94a3b8;margin-right:4px">按 Ctrl+P 可直接 A4 打印</span>
+      <a class="m-btn primary" href="/api/manual/download?format=pdf">下载 A4 PDF</a>
       <a class="m-btn" href="/api/manual/download?format=html">下载 HTML</a>
       <a class="m-btn" href="/">返回门户</a>
     </div>
@@ -878,15 +1079,85 @@ def build_manual_html() -> str:
     </nav>
 
     <article class="m-doc">
+      <!-- 第 1 页：A4 纵向正式封面 -->
       <section class="m-cover">
-        <span class="m-cover-tag">SCADA BRIDGE · 现场实用说明书（50 张实景截图）</span>
-        <h1>南极秦岭站综合能量管理系统（SCADA）软件说明书</h1>
-        <p>写给南极秦岭站值班运行人员和自动化维护工程师的实用手册：把每个画面是干嘛的、每个按钮怎么点、出了问题先查哪、常见活儿怎么一步步干，全都配上真机截图讲明白。</p>
-        <div class="m-meta-grid">
-          <div class="m-meta-item"><span>值班监控门户</span><strong>scada_portal :8981</strong></div>
-          <div class="m-meta-item"><span>工程配置工作台</span><strong>scdfe_d :8980</strong></div>
-          <div class="m-meta-item"><span>默认运行场景</span><strong>realtime / qinling</strong></div>
-          <div class="m-meta-item"><span>编制与实景截图日期</span><strong>__BUILD_DATE__</strong></div>
+        <div>
+          <div class="m-cover-top">
+            <span class="m-cover-tag">SCADA BRIDGE · A4 标准打印版</span>
+            <span class="m-cover-docno">文档编号：QINLING-SCADA-MAN-01</span>
+          </div>
+          <div class="m-cover-main">
+            <div class="m-cover-kicker">南极秦岭站综合能源微电网监控与运维平台</div>
+            <h1>南极秦岭站综合能量管理系统（SCADA）<br/>软件使用说明书</h1>
+            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与工程工作台 8 大模块逐项图解，以及 8 个高频场景共 30 步全配图手把手实战教学（全书内嵌 50 张真机实景截图）。</p>
+            <div class="m-meta-grid">
+              <div class="m-meta-item"><span>值班监控门户（scada_portal）</span><strong>http://127.0.0.1:8981/</strong></div>
+              <div class="m-meta-item"><span>工程配置工作台（scdfe_d）</span><strong>http://127.0.0.1:8980/</strong></div>
+              <div class="m-meta-item"><span>默认运行场景 / 纸张版式</span><strong>realtime / qinling · A4 纵向</strong></div>
+              <div class="m-meta-item"><span>版本状态 / 编制与截图日期</span><strong>V2.0 正式版 · __BUILD_DATE__</strong></div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <table class="m-sign-table" aria-label="文档归档签审栏">
+            <tbody>
+              <tr><th>编 写</th><td></td><th>校 核</th><td></td></tr>
+              <tr><th>审 核</th><td></td><th>批 准</th><td></td></tr>
+            </tbody>
+          </table>
+          <div class="m-cover-foot">
+            <span>纯离线局域网运行 · 100% 真实数据库与一次接线图驱动</span>
+            <span>编制日期：__BUILD_DATE__</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 第 2 页：纸质装订专用目录页 -->
+      <section class="print-toc" aria-label="纸质打印目录">
+        <h2 class="print-toc-title">目 录<span>全书 11 章 · 50 张实景截图 · 8 讲 30 步教学</span></h2>
+        <div class="print-toc-cols">
+          <div>
+            <a class="ptoc-item" href="#sec-1">1. 项目背景、设计目的与产品特点</a>
+            <a class="ptoc-item sub" href="#sec-1-1">1.1 项目背景：为什么要做这套软件</a>
+            <a class="ptoc-item sub" href="#sec-1-2">1.2 设计目的：解决哪几件实事</a>
+            <a class="ptoc-item sub" href="#sec-1-3">1.3 产品特点：和普通看板的区别</a>
+            <a class="ptoc-item" href="#sec-2">2. 软件怎么搭的、数据怎么流</a>
+            <a class="ptoc-item" href="#sec-3">3. 综合监控门户（8981）逐页说明</a>
+            <a class="ptoc-item sub" href="#sec-3-1">3.1 系统首页</a>
+            <a class="ptoc-item sub" href="#sec-3-2">3.2 极地管控与气象工况</a>
+            <a class="ptoc-item sub" href="#sec-3-3">3.3 运行态势</a>
+            <a class="ptoc-item sub" href="#sec-3-4">3.4 全景流向</a>
+            <a class="ptoc-item sub" href="#sec-3-5">3.5 3D 站区</a>
+            <a class="ptoc-item sub" href="#sec-3-6">3.6 统计报表与能流桑基</a>
+            <a class="ptoc-item sub" href="#sec-3-7">3.7 专项分析（散点/氢储/小多图）</a>
+            <a class="ptoc-item sub" href="#sec-3-8">3.8 潮流图</a>
+            <a class="ptoc-item sub" href="#sec-3-9">3.9 设备图</a>
+            <a class="ptoc-item sub" href="#sec-3-10">3.10 告警中心</a>
+            <a class="ptoc-item sub" href="#sec-3-11">3.11 通信图与数据完整率</a>
+            <a class="ptoc-item sub" href="#sec-3-12">3.12 运行日志</a>
+          </div>
+          <div>
+            <a class="ptoc-item" href="#sec-4">4. 设备量测工作台（8980）逐页说明</a>
+            <a class="ptoc-item sub" href="#sec-4-1">4.1 设备采集总览</a>
+            <a class="ptoc-item sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
+            <a class="ptoc-item sub" href="#sec-4-3">4.3 设备控制（下发与定义）</a>
+            <a class="ptoc-item sub" href="#sec-4-4">4.4 日志 / 诊断 / 采样管理</a>
+            <a class="ptoc-item" href="#sec-5">5. 手把手示例教学（8 讲 · 30 步全配图）</a>
+            <a class="ptoc-item sub" href="#lab-1">示例 1：年/月/日下钻、桑基与导出</a>
+            <a class="ptoc-item sub" href="#lab-2">示例 2：气象单字段补录与暴雪推演</a>
+            <a class="ptoc-item sub" href="#lab-3">示例 3：潮流微趋势、改限与曲线对比</a>
+            <a class="ptoc-item sub" href="#lab-4">示例 4：3D 极夜、氢储与小多图联动</a>
+            <a class="ptoc-item sub" href="#lab-5">示例 5：告警折叠、确认、控调与审计</a>
+            <a class="ptoc-item sub" href="#lab-6">示例 6：scdfe_d 改周期、核量测与控调</a>
+            <a class="ptoc-item sub" href="#lab-7">示例 7：通信四遥、完整率与日志树</a>
+            <a class="ptoc-item sub" href="#lab-8">示例 8：Ctrl+K、主题三语与下载手册</a>
+            <a class="ptoc-item" href="#sec-6">6. 界面怎么调顺手（侧栏/主题/快捷键）</a>
+            <a class="ptoc-item" href="#sec-7">7. 数据存在哪、为什么不补假数</a>
+            <a class="ptoc-item" href="#sec-8">8. 常用 HTTP 接口清单</a>
+            <a class="ptoc-item" href="#sec-9">9. 怎么安装启动、文件放哪</a>
+            <a class="ptoc-item" href="#sec-10">10. 出了常见毛病怎么查</a>
+            <a class="ptoc-item" href="#sec-11">11. 项目总结</a>
+          </div>
         </div>
       </section>
 
