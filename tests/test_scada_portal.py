@@ -908,6 +908,33 @@ class ScadaPortalTests(unittest.TestCase):
         # 历史未采集日必须为 None（绝不造假）
         self.assertIsNone(cp["rows"][0]["cells"][0]["pct"])
 
+    def test_software_manual_view_and_downloads(self):
+        # 1. 在线浏览 /manual 返回 200 与完整中文图文 HTML
+        st_m, ct_m, raw_m = http_get(self.httpd.server_port, "/manual")
+        self.assertEqual(st_m, 200)
+        self.assertIn("text/html", ct_m)
+        html_txt = raw_m.decode("utf-8")
+        self.assertIn("软件说明书", html_txt)
+        self.assertIn("data:image/jpeg;base64,", html_txt)
+        self.assertIn("/api/manual/download?format=pdf", html_txt)
+
+        # 2. 下载 HTML 格式
+        st_h, ct_h, raw_h = http_get(self.httpd.server_port, "/api/manual/download?format=html")
+        self.assertEqual(st_h, 200)
+        self.assertIn("text/html", ct_h)
+        self.assertGreater(len(raw_h), 10000)
+
+        # 3. 下载 PDF 格式并校验标准 PDF 文件头
+        st_p, ct_p, raw_p = http_get(self.httpd.server_port, "/api/manual/download?format=pdf")
+        self.assertEqual(st_p, 200)
+        self.assertIn("application/pdf", ct_p)
+        self.assertTrue(raw_p.startswith(b"%PDF-"))
+        self.assertGreater(len(raw_p), 50000)
+
+        # 4. 非法格式拒绝返回 400
+        st_bad, _, _ = http_get(self.httpd.server_port, "/api/manual/download?format=docx")
+        self.assertEqual(st_bad, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

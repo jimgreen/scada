@@ -154,7 +154,10 @@ def render_workbench(data: bytes, module: str, filename: str) -> bytes:
     if module in ("s", "c"):
         api_link = '<a href="/api-docs">接口文档 ↗</a>'
     elif module == "d":
-        api_link = '<a id="jump-portal-link" href="http://127.0.0.1:8981/" target="_blank" rel="noopener">监控门户 ↗</a>'
+        api_link = (
+            '<a id="jump-portal-link" href="http://127.0.0.1:8981/" target="_blank" rel="noopener">监控门户 ↗</a>'
+            '<a id="jump-manual-link" href="http://127.0.0.1:8981/manual" target="_blank" rel="noopener">软件说明书 ↗</a>'
+        )
     else:
         api_link = ""
     topbar = f'''<a class="workbench-skip" href="#workbench-content">跳到页面内容</a>

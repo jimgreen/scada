@@ -71,6 +71,26 @@
         <a class="ui-ico-btn portal-cross-link" id="portal-jump-d" href="http://127.0.0.1:8980/" target="_blank" rel="noopener" title="工程配置 (scdfe_d)">
           <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
         </a>
+        <div class="manual-menu-wrap" id="portal-manual-wrap">
+          <button type="button" class="ui-ico-btn" id="portal-manual-btn" title="软件说明书" aria-label="软件说明书" aria-haspopup="true" aria-expanded="false">
+            <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>
+          </button>
+          <div class="manual-pop" id="portal-manual-pop" role="menu" hidden>
+            <div class="manual-pop-title">软件说明书</div>
+            <a class="manual-pop-item" role="menuitem" href="/manual" target="_blank" rel="noopener">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span>在线阅读</span>
+            </a>
+            <a class="manual-pop-item" role="menuitem" href="/api/manual/download?format=html" download="scada-software-manual.html">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/></svg>
+              <span>下载 HTML</span>
+            </a>
+            <a class="manual-pop-item" role="menuitem" href="/api/manual/download?format=pdf" download="scada-software-manual.pdf">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6m-3 3 3 3 3-3"/></svg>
+              <span>下载 PDF</span>
+            </a>
+          </div>
+        </div>
         <span class="live-clock" id="live-clock">--:--:--</span>
       </div>
     </header>
@@ -190,6 +210,10 @@
                   <span class="nav-label">运行日志</span>
                   <span class="nav-drag-handle" title="拖拽排序 (Alt+↑/↓)" aria-hidden="true">⋮⋮</span>
                 </button>
+                <a class="nav-item nav-ext-link" href="/manual" target="_blank" rel="noopener" title="软件说明书">
+                  <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>
+                  <span class="nav-label">软件说明书</span>
+                </a>
               </div>
             </div>
           </div>

@@ -517,7 +517,7 @@
     }
   }
 
-  $$("#portal-nav .nav-item").forEach((btn) => {
+  $$("#portal-nav .nav-item[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
@@ -7089,6 +7089,9 @@
       { group: "操作", title: "南极气象工况输入", sub: "WX", action: () => openWeatherDialog() },
       { group: "操作", title: "打印报表", sub: "REPORT", action: () => window.open("/api/report/daily?format=html", "_blank", "noopener") },
       { group: "操作", title: "导出 CSV", sub: "CSV", action: () => { location.href = "/api/report/daily?format=csv"; } },
+      { group: "操作", title: "在线查阅软件说明书", sub: "DOC", action: () => window.open("/manual", "_blank", "noopener") },
+      { group: "操作", title: "下载软件说明书 (HTML)", sub: "HTML", action: () => { location.href = "/api/manual/download?format=html"; } },
+      { group: "操作", title: "下载软件说明书 (PDF)", sub: "PDF", action: () => { location.href = "/api/manual/download?format=pdf"; } },
     ];
     const devs = Object.values(state.pfData?.devices || {}).length
       ? Object.values(state.pfData.devices)
@@ -7109,6 +7112,32 @@
     return items;
   });
   $("#cmd-palette-btn")?.addEventListener("click", () => palette?.open());
+
+  // 顶栏「软件说明书」下拉菜单（在线阅读 / 下载 HTML / 下载 PDF）
+  (() => {
+    const btn = $("#portal-manual-btn");
+    const pop = $("#portal-manual-pop");
+    if (!btn || !pop) return;
+    const close = () => {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+    };
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const next = pop.hidden;
+      pop.hidden = !next;
+      btn.setAttribute("aria-expanded", next ? "true" : "false");
+    });
+    pop.addEventListener("click", (e) => {
+      if (e.target.closest("a")) close();
+      else e.stopPropagation();
+    });
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+    });
+  })();
 
   // 启动 SSE 实时事件流（有告警/指令/采样更新时即时触发轻量刷新，断线自动退避并由轮询兜底）
   let sseThrottleTimer = null;

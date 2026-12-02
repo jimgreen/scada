@@ -23,6 +23,7 @@ from core.workspace_paths import add_workspace_arguments
 from scada_portal.service import PortalService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+DOCS_DIR = Path(__file__).resolve().parents[1] / "docs"
 LOG = logging.getLogger("scada.portal")
 _INT64_MIN = -(1 << 63)
 _INT64_MAX = (1 << 63) - 1
@@ -68,6 +69,7 @@ _MIME_TYPES = {
     ".webp": "image/webp",
     ".ico": "image/x-icon",
     ".json": "application/json; charset=utf-8",
+    ".pdf": "application/pdf",
 }
 
 
@@ -119,7 +121,7 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         if self.headers.get("If-None-Match") == etag:
             self._send_bytes(304, ctype, b"", headers)
             return
-        compressible = ext not in {".jpg", ".jpeg", ".png", ".webp", ".ico"}
+        compressible = ext not in {".jpg", ".jpeg", ".png", ".webp", ".ico", ".pdf"}
         if compressible and gzipped is not None and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
             headers["Content-Encoding"] = "gzip"
             headers["Vary"] = "Accept-Encoding"
@@ -288,6 +290,35 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             # 静态页面与前端资源
             if path in {"/", "/index.html", "/cockpit", "/dispatch", "/energy-flow", "/scene3d", "/statistics", "/analytics", "/powerflow", "/devices", "/alarms", "/comm", "/logs"}:
                 return self._serve_file(STATIC_DIR / "index.html")
+            if path in {"/manual", "/manual.html"}:
+                manual_html = DOCS_DIR / "scada_software_manual.html"
+                if not manual_html.is_file():
+                    return self._json(404, {"error": "软件说明书尚未生成，请运行 tools/build_manual.py"})
+                return self._serve_file(manual_html)
+            if path == "/api/manual/download":
+                fmt = (query.get("format") or "pdf").strip().lower()
+                if fmt == "html":
+                    target = DOCS_DIR / "scada_software_manual.html"
+                    ctype = "text/html; charset=utf-8"
+                    fname = "scada-software-manual.html"
+                elif fmt == "pdf":
+                    target = DOCS_DIR / "scada_software_manual.pdf"
+                    ctype = "application/pdf"
+                    fname = "scada-software-manual.pdf"
+                else:
+                    raise ValueError("下载格式 format 仅支持 html / pdf")
+                if not target.is_file():
+                    raise FileNotFoundError(f"软件说明书文件不存在：{target.name}")
+                raw = target.read_bytes()
+                return self._send_bytes(
+                    200,
+                    ctype,
+                    raw,
+                    {
+                        "Content-Disposition": f'attachment; filename="{fname}"',
+                        "Cache-Control": "no-cache",
+                    },
+                )
             if path.startswith("/static/"):
                 rel = path.removeprefix("/static/")
                 local_file = self._safe_under(STATIC_DIR, rel)
