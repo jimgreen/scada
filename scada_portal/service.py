@@ -391,6 +391,7 @@ class PortalService:
         history_db: Path | str | None = None,
         sample_interval_sec: float = 5.0,
         enable_sampler: bool = True,
+        skip_history_init: bool = False,
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         self.runtime_name = runtime_name
@@ -463,7 +464,8 @@ class PortalService:
         self._history_stats_cache: tuple[float, dict[str, Any]] | None = None
         self._history_energy_cache: tuple[float, dict[str, Any]] | None = None
 
-        self._init_history_db()
+        if not (skip_history_init and self.history_db.is_file()):
+            self._init_history_db()
         if enable_sampler:
             self.start_sampler()
 
@@ -3702,7 +3704,7 @@ class PortalService:
                 1 if a["maintenance"] else 0,
                 1 if a["acked"] else 0,
                 sev_rank.get(a["severity"], 9),
-                -(a["time_ms"] or 0),
+                -(_to_float(a.get("time_ms")) or 0.0),
                 a["device_name"],
             )
         )

@@ -732,7 +732,8 @@
       <a class="sub" href="#lab-8">示例 8：Ctrl+K、14主题/三语与下载手册</a>
       <a href="#sec-6">6. 界面怎么调顺手（侧栏/主题/快捷键）</a>
       <a href="#sec-7">7. 数据存在哪、为什么不补假数</a>
-      <a href="#sec-8">8. 常用 HTTP 接口清单</a>
+      <a href="#sec-8">8. 常用 HTTP 接口与 AI MCP 服务</a>
+      <a class="sub" href="#sec-8-3">8.3 AI 接入：MCP 服务（Stdio / 8982）</a>
       <a href="#sec-9">9. 怎么安装启动、文件放哪</a>
       <a href="#sec-10">10. 出了常见毛病怎么查</a>
       <a href="#sec-11">11. 项目总结</a>
@@ -749,12 +750,12 @@
           <div class="m-cover-main">
             <div class="m-cover-kicker">南极秦岭站综合能源微电网监控与运维平台</div>
             <h1>南极秦岭站综合能量管理系统（SCADA）<br/>软件使用说明书</h1>
-            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与工程工作台 8 大模块逐项图解，以及 8 个高频场景共 31 步全配图手把手实战教学（全书内嵌 51 张真机实景截图）。</p>
+            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与工程工作台 8 大模块逐项图解、8 个高频场景共 31 步全配图手把手实战教学（全书内嵌 51 张真机实景截图），以及面向 AI 智能体调用的标准 MCP 服务接入指南。</p>
             <div class="m-meta-grid">
               <div class="m-meta-item"><span>值班监控门户（scada_portal）</span><strong>http://127.0.0.1:8981/</strong></div>
               <div class="m-meta-item"><span>工程配置工作台（scdfe_d）</span><strong>http://127.0.0.1:8980/</strong></div>
               <div class="m-meta-item"><span>默认运行场景 / 纸张版式</span><strong>realtime / qinling · A4 纵向</strong></div>
-              <div class="m-meta-item"><span>版本状态 / 编制与截图日期</span><strong>V2.0 正式版 · 2026-12-02</strong></div>
+              <div class="m-meta-item"><span>版本状态 / 编制与截图日期</span><strong>V2.0 正式版 · 2026-12-03</strong></div>
             </div>
           </div>
         </div>
@@ -767,7 +768,7 @@
           </table>
           <div class="m-cover-foot">
             <span>纯离线局域网运行 · 100% 真实数据库与一次接线图驱动</span>
-            <span>编制日期：2026-12-02</span>
+            <span>编制日期：2026-12-03</span>
           </div>
         </div>
       </section>
@@ -813,7 +814,8 @@
             <a class="ptoc-item sub" href="#lab-8">示例 8：Ctrl+K、主题三语与下载手册</a>
             <a class="ptoc-item" href="#sec-6">6. 界面怎么调顺手（侧栏/主题/快捷键）</a>
             <a class="ptoc-item" href="#sec-7">7. 数据存在哪、为什么不补假数</a>
-            <a class="ptoc-item" href="#sec-8">8. 常用 HTTP 接口清单</a>
+            <a class="ptoc-item" href="#sec-8">8. 常用 HTTP 接口与 AI MCP 服务</a>
+            <a class="ptoc-item sub" href="#sec-8-3">8.3 AI 接入：MCP 服务（Stdio / 8982）</a>
             <a class="ptoc-item" href="#sec-9">9. 怎么安装启动、文件放哪</a>
             <a class="ptoc-item" href="#sec-10">10. 出了常见毛病怎么查</a>
             <a class="ptoc-item" href="#sec-11">11. 项目总结</a>
@@ -1145,9 +1147,9 @@
         <strong>防锁库与提速机制：</strong>历史库启用 SQLite WAL 模式、<code>synchronous=NORMAL</code>、<code>wal_autocheckpoint=8000</code> 和后台非阻塞检查点；只读查询走线程局部只读连接池，多台浏览器同时开着高频刷新也不会卡死或报 <code>database is locked</code>。
       </div>
 
-      <!-- 8. 常用 HTTP 接口清单 -->
-      <h2 id="sec-8" class="page-break">8. 常用 HTTP 接口清单</h2>
-      <p>如果站里其它程序想读这里的聚合数据或集成报表，可以直接调下面这些标准 JSON/CSV 接口（无需登录令牌，走局域网访问）：</p>
+      <!-- 8. 常用 HTTP 接口与 AI MCP 服务 -->
+      <h2 id="sec-8" class="page-break">8. 常用 HTTP 接口与 AI MCP 服务</h2>
+      <p>如果站里其它程序想读这里的聚合数据，或者想让 AI 助手直接协助查工况、排故障、出交接班报告，既可以直接调下面的标准 JSON/CSV HTTP 接口，也可以直接接入内置的标准 MCP（Model Context Protocol）服务：</p>
       <h3>8.1 综合监控门户（scada_portal · 8981）</h3>
       <table>
         <thead>
@@ -1177,6 +1179,44 @@
       <h3>8.2 设备量测工作台（scdfe_d · 8980）</h3>
       <p>常用接口：<code>GET /api/health</code>、<code>GET /api/overview</code>、<code>GET /api/device-catalog</code>、<code>GET /api/device-measurements</code>、<code>PUT /api/device-parameters</code>、<code>GET/POST/PUT/DELETE /api/measurements</code>、<code>POST /api/collector/start|stop|once</code>、<code>PUT /api/collector/interval</code>、<code>GET/POST /api/controls</code>、<code>GET /api/logs</code>。</p>
 
+      <h3 id="sec-8-3" class="page-break">8.3 AI 接入：MCP 服务（scada_mcp · Stdio / 8982）</h3>
+      <p>为了方便值班员和工程师用 AI 助手直接“用大白话查站区发用电、诊断风机劣化、排查告警丢包、生成交接班与月度复盘报告”，系统内置了纯 Python 标准库实现（零第三方依赖）的标准 <strong>MCP（Model Context Protocol，兼容 <code>2025-03-26</code> / <code>2024-11-05</code>）</strong> 服务端包 <code>scada_mcp</code>，把 <code>8981</code> 门户与 <code>8980</code> 工作台的全部核心能力统一封装为 <strong>29 个工具（Tools）、7 个静态资源 + 2 个动态模板（Resources）和 5 套极地运维专家提示词（Prompts）</strong>。</p>
+      <ul>
+        <li><strong>双传输方式，按需接入</strong>：默认走 <strong>Stdio</strong>（供本地 Antigravity、Claude Desktop、Cursor、VS Code 等 AI 客户端直接拉起，日志严守 <code>stderr</code> 不污染协议通道）；加 <code>--transport http</code> 后启动 <strong>Streamable HTTP</strong>（默认 <code>http://127.0.0.1:8982/mcp</code>，带 <code>/health</code> 探活、<code>Mcp-Session-Id</code> 会话管理与可选 <code>--auth-token</code> Bearer 鉴权，供局域网 Agent / Dify / n8n 远程调用）。</li>
+        <li><strong>在线协同 + 离线直连自动切换</strong>：只要本机 <code>8981</code>/<code>8980</code> 正在跑，MCP 会优先复用它们的内存热缓存，并在执行告警确认、挂牌、气象推演等操作时自动通过 SSE 实时刷新值班大屏；如果 Web 没开或传了 <code>--direct-only</code>，则无缝回退直连本地 SQLite 工作区，依然 100% 可用。</li>
+        <li><strong>AI 友好数据整形</strong>：设备台账默认返回分页精简摘要，长历史曲线与散点自动做保留极值特征的降采样并附带 <code>min / max / avg / latest</code> 统计，防止撑爆大模型上下文，同时恪守「零造假原则」，缺传感器或无数据时段老实返回 <code>null</code>。</li>
+      </ul>
+      <table>
+        <thead>
+          <tr><th style="width:17%">能力域</th><th style="width:45%">核心 MCP Tools（共 29 个）</th><th style="width:14%">权限级别</th><th style="width:24%">典型 AI 用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>态势与极地总览（4）</td><td class="mono">scada_health / scada_get_overview / scada_get_polar_cockpit / scada_get_energy_flow</td><td>只读</td><td>实时发用电、绿电率、孤网自持时长、6 节点流向</td></tr>
+          <tr><td>统计、劣化与归档（6）</td><td class="mono">scada_get_statistics / scada_get_analytics / scada_get_daily_report / scada_list_monthly_archives / scada_generate_monthly_archive / scada_read_monthly_archive</td><td>只读 / 运维写</td><td>日/月/年电量与跨年同比、11 台风机 PR 劣化、A4 月报归档读取</td></tr>
+          <tr><td>设备与一次潮流（5）</td><td class="mono">scada_list_devices / scada_get_device_detail / scada_get_device_trend / scada_compare_trends / scada_get_powerflow_live</td><td>只读</td><td>222 台设备检索、昨日同比、8 曲线对比、一次接线潮流与分闸筛查</td></tr>
+          <tr><td>告警、挂牌与审计（5）</td><td class="mono">scada_get_alarms / scada_get_alarm_history / scada_ack_alarms / scada_manage_maintenance / scada_get_control_audit</td><td>只读 / 运维写</td><td>活动/历史告警核查、带备注确认、设备检修挂牌、控调留痕审计</td></tr>
+          <tr><td>通信、气象与日志（5）</td><td class="mono">scada_get_comm_status / scada_get_comm_points / scada_get_comm_completeness / scada_weather_control / scada_search_logs</td><td>只读 / 运维写</td><td>RTU/通道错帧、四遥点核对、14 天完整率、6 项气象补录推演、日志检索</td></tr>
+          <tr><td>工程与物理控调（4）</td><td class="mono">scdfe_d_get_status / scada_update_device_limits / scada_dispatch_device_control / scdfe_d_collector_control</td><td>只读 / 高危双锁</td><td>8980 采集监控、量测改限、YK/YT 控调下发、采集器启停与改周期</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li><strong>只读上下文资源（Resources）</strong>：静态资源含 <code>scada://overview</code>、<code>scada://alarms/active</code>、<code>scada://weather</code>、<code>scada://comm/status</code>、<code>scada://devices/catalog</code>、<code>scada://reports/monthly</code>、<code>scada://manual/summary</code>；动态模板支持 <code>scada://devices/{table_name}/{idx}</code> 与 <code>scada://reports/monthly/{month}</code>。</li>
+        <li><strong>内置运维专家提示词（Prompts）</strong>：提供 <code>polar_shift_handover</code>（交接班巡检）、<code>troubleshoot_alarm_or_comm</code>（告警与通信排障）、<code>wind_degradation_diagnosis</code>（风机劣化诊断）、<code>extreme_weather_drill</code>（极端天气保供推演）与 <code>monthly_energy_review</code>（月度运行复盘）。</li>
+      </ul>
+      <div class="callout warn">
+        <strong>AI 工控三层安全护栏：</strong>默认状态下高危物理控调（<code>scada_dispatch_device_control</code>）、改限（<code>scada_update_device_limits</code>）和采集器写控制处于安全闭锁态（等同于门户左下角「只读监盘锁」）。调用时默认 <code>confirm=false</code> 仅做预检返回当前值与限值范围预览；真正执行必须同时满足「启动时显式添加 <code>--allow-control</code>」与「人工授权后传 <code>confirm=true</code>」。若只需纯监控问答，可附加 <code>--read-only</code> 一键锁死全部写操作。
+      </div>
+      <pre><code>// 本地 AI 客户端（Antigravity / Claude Desktop / Cursor）Stdio 接入配置示例（详见 docs/mcp_setup.md）
+{
+  "mcpServers": {
+    "qinling-scada": {
+      "command": "python",
+      "args": ["-B", "-m", "scada_mcp", "--workspace-root", "D:\\codex\\workspace", "--runtime-name", "realtime", "--scene-name", "qinling"],
+      "cwd": "D:\\codex\\scada"
+    }
+  }
+}</code></pre>
+
       <!-- 9. 怎么安装启动、文件放哪 -->
       <h2 id="sec-9">9. 怎么安装启动、文件放哪</h2>
       <ul>
@@ -1188,8 +1228,11 @@ python -B -m scdfe_d.web.server --port 8980 --workspace-root D:\codex\workspace 
 # 2. 启动 scada_portal 监控门户（端口 8981）
 python -B -m scada_portal.server --port 8981 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
 
-# 3. 跑一遍自动化回归测试（改代码后推荐跑）
-python -m unittest tests.test_scada_portal tests.test_scdfe_d_controls tests.test_scdfe_d_interval -v</code></pre>
+# 3. 启动 AI MCP 服务（默认 Stdio；加 --transport http --port 8982 可供局域网 Agent 调用）
+python -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
+
+# 4. 跑一遍全量自动化回归测试（改代码后推荐跑）
+python -m unittest tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe_d_controls tests.test_scdfe_d_interval -v</code></pre>
       <pre><code>&lt;workspace_root&gt;/&lt;runtime_name&gt;/&lt;scene_name&gt;/
 ├── model/qinling.svg                  # 站里的一次系统矢量接线图
 └── sqldb/
@@ -1226,7 +1269,7 @@ python -m unittest tests.test_scada_portal tests.test_scdfe_d_controls tests.tes
       <h3>11.1 目前已经扎扎实实做完的事</h3>
       <ul>
         <li><strong>把“值班盯盘”和“工程维护”彻底理清</strong>：<code>8981</code> 监控门户覆盖了首页大屏、极地气象推演、运行态势、全景流向、离线 3D 站区、按日/月/年统计与桑基图、专项分析（散点/氢储工艺/小多图）、一次潮流图、设备图、告警中心、通信完整率与年-月日志树共 12 个页面；<code>8980</code> 工作台把采集节拍、点表映射、批量调参、指令下发和诊断全部网页化。</li>
-        <li><strong>把高阶运维分析与自动归档一并落地</strong>：全面支持全量 6 项环境传感器（气温、风速、辐照、气压、覆冰、积雪）自动识别与无缝接管；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风速分段三次理论基准曲线与单机性能比 <code>PR</code> 劣化预警，并打通通信图 RTU 卡片、专项分析风机/储能行与 3D 检视面板的一键下钻定位。</li>
+        <li><strong>把高阶运维分析、自动归档与 AI MCP 能力一并落地</strong>：全面支持全量 6 项环境传感器（气温、风速、辐照、气压、覆冰、积雪）自动识别与无缝接管；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风速分段三次理论基准曲线与单机性能比 <code>PR</code> 劣化预警，并打通通信图 RTU 卡片、专项分析风机/储能行与 3D 检视面板的一键下钻定位；同时新增纯标准库 <code>scada_mcp</code> 服务（Stdio / Streamable HTTP 8982，29 Tools + 7+2 Resources + 5 Prompts），让 AI 智能体在三层安全护栏下直接协助值班巡检与故障排查。</li>
         <li><strong>把性能和体验卡点一个个抠掉了</strong>：首页首屏不加载 3D 库，HTTP 开启长连接且静态大图免重复压缩，历史库做了 WAL 防阻塞、分批清理和永久小时汇总表；前端修复了徽标语义色、视图裁切、表头透字、弹窗快捷键穿透与控调竞态，并把国际化增量翻译和 14 套亮/暗主题调顺。</li>
         <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 51 张真机截图、8 讲 31 步手把手教学的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
       </ul>
@@ -1235,7 +1278,7 @@ python -m unittest tests.test_scada_portal tests.test_scdfe_d_controls tests.tes
       <ul>
         <li><strong>本软件负责监视、记录、分析与经确认后的控调下发，不替代底层继电保护与微网控制器（EMS）的毫秒级闭环保护</strong>；遇到设备硬故障或保护动作，仍以一次保护装置和现场规程为准。</li>
         <li><strong>数据质量完全依赖前置采集链路</strong>：如果 <code>scdfe_c.db</code> 长时间未刷新或现场传感器离线，系统会如实标红质量异常或显示 <code>—</code>，需要结合「通信图」和前置规约程序一起排查。</li>
-        <li><strong>离线浏览器与控调权限</strong>：建议值班机统一安装新版 Chrome 或 Edge；平时值班保持「只读监盘」锁定态，确需下发控调后再临时解锁并复核操作审计记录。</li>
+        <li><strong>离线浏览器、AI MCP 与控调权限</strong>：建议值班机统一安装新版 Chrome 或 Edge；平时值班保持门户「只读监盘」锁定态，AI 接入 MCP 时默认保持高危控调闭锁（仅预检不落盘），确需下发控调后再临时解锁并复核 <code>control_audit</code> 审计记录。</li>
       </ul>
 
       <h3>11.3 后续可以继续打磨的方向</h3>
