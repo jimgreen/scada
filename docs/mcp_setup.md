@@ -13,7 +13,8 @@
 ### 方式 A：Stdio 模式（本地 AI 客户端默认方式）
 
 ```bash
-python -B -m scada_mcp --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
+# 兼容 Python 3.11+（Windows 多版本环境可用 py -3.11 显式指定 Python 3.11）
+py -3.11 -B -m scada_mcp --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
 ```
 
 > 日志严格输出至 `stderr`，`stdout` 仅输出标准 JSON-RPC 2.0 协议帧。
@@ -21,7 +22,7 @@ python -B -m scada_mcp --workspace-root D:\codex\workspace --runtime-name realti
 ### 方式 B：Streamable HTTP 模式（局域网/远程 Agent）
 
 ```bash
-python -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
+py -3.11 -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
 ```
 
 - MCP 协议端点：`http://127.0.0.1:8982/mcp`（支持 `POST` JSON-RPC / `Mcp-Session-Id` / `GET` SSE 保活 / `DELETE` 会话注销）
@@ -40,8 +41,9 @@ python -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspace
 {
   "mcpServers": {
     "qinling-scada": {
-      "command": "python",
+      "command": "py",
       "args": [
+        "-3.11",
         "-B",
         "-m",
         "scada_mcp",
@@ -57,6 +59,8 @@ python -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspace
   }
 }
 ```
+
+> Linux / macOS 或单版本环境可将 `"command"` 设为 `"python3.11"`（或 `"python"`）并去掉 `"-3.11"` 参数。
 
 ### 远程 Agent / 工作流平台（Streamable HTTP）
 

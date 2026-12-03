@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=65.5.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qinling-scada"
+version = "2.0.0"
+description = "南极秦岭站综合能量管理系统（SCADA）：scada_portal 监控门户、scdfe_d 量测控调工作台与 scada_mcp AI 服务"
+readme = "docs/mcp_setup.md"
+requires-python = ">=3.11"
+# 核心 Web 门户（8981）、设备量测工作台（8980）与 MCP 服务（Stdio / 8982）均仅依赖 Python 3.11+ 标准库
+dependencies = []
+
+[project.optional-dependencies]
+# 前置工业协议采集扩展依赖（均已验证兼容 Python 3.11）
+protocols = [
+    "pyModbusTCP==0.3.1",
+    "pymodbus[serial]==3.16.1",
+    "pyserial==3.5",
+    "python-can==4.6.1",
+    "bacpypes3==0.0.110",
+    "asyncua==2.1.0",
+]
+
+[project.scripts]
+scada-portal = "scada_portal.server:main"
+scdfe-d = "scdfe_d.web.server:main"
+scada-mcp = "scada_mcp.server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "scada_portal*", "scdfe_d*", "scada_mcp*"]
