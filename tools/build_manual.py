@@ -341,13 +341,13 @@ def build_labs_html() -> str:
                     "图 5-31（第 3 步）侧边栏折叠为 58px 图标轨，并展开顶栏「软件说明书」下载菜单",
                 ),
                 (
-                    "按 Ctrl+J 打开 AI 运维助手，切右侧停靠副驾并一键跑风机劣化诊断",
-                    "点击顶栏右上角 <strong>「AI 助手」</strong>（或按 <code>Ctrl + J</code>）呼出弹窗；点右上角停靠图标切成右侧副驾条（不遮挡左侧监控大屏），点上方快捷按钮 <strong>「风机劣化」</strong>，Harness 立即自动调用真实接口输出 11 台风机 <code>PR%</code> 与劣化状态表，并附带「打开专项分析 ↗」「定位 交流风电-1 ↗」一键联动按钮；在设置抽屉填入 DeepSeek API Key 后还可解锁 <code>DeepSeek-V3 / R1</code> 自由对话与人工审批控调。",
+                    "按 Ctrl+J 打开 AI 运维工作台，切独立结果页与浅色主题跟随",
+                    "点击顶栏右上角 <strong>「AI 助手」</strong>（或按 <code>Ctrl + J</code>）呼出可拖拽、8 向拉伸调大小的 AI 运维工作台；主画面切换 14 套亮/暗主题时 AI 窗口 100% 同步跟随。点上方 <strong>「风机劣化」</strong> 快捷芯片执行诊断，点击分页栏 <strong>「结果」</strong>（<code>Alt + 2</code>）或 <strong>「分屏」</strong>（<code>Alt + S</code>）即可全宽直览 11 台风机 <code>PR%</code> 大表，并支持上下份切换、打印/另存 PDF、导出 Markdown 及「打开专项分析 ↗」「定位 交流风电-1 ↗」大屏联动；也可随时停靠右侧并拖宽边盯大屏边问答。",
                     "lab8_s4_ai_copilot.jpg",
-                    "图 5-32（第 4 步）AI 助手右侧停靠副驾态：边看运行态势大屏边跑风机劣化诊断与一键跳转",
+                    "图 5-32（第 4 步）AI 运维工作台随主画面切换浅色「极地冰蓝」主题，并在独立「结果」直览页展示 11 台风机劣化诊断大表",
                 ),
             ],
-            expect="侧栏模式、主题、语言与 AI 助手停靠偏好自动记住；AI 助手在离网与 DeepSeek 模式下都能查真实数据库并联动界面跳转，所有高危写操作必经人工审批。",
+            expect="侧栏模式、主题、语言、AI 窗口尺寸/位置与分屏比例自动记住；AI 助手在离网与 DeepSeek 模式下均支持 ≥50 人独立并发交互不冲突，所有高危写操作与历史删除均必经人工二次确认。",
         ),
     ]
     return "\n".join(labs)
@@ -375,7 +375,7 @@ def build_manual_html() -> str:
         "comm_ov": shot_figure("15_comm_overview.jpg", "图 3-15 通信图（RTU 与通道）：主站链路健康卡片、RTU 连接心跳与通道收发错帧监视"),
         "comm_cp": shot_figure("16_comm_completeness.jpg", "图 3-16 通信图（数据完整率）：近 14 天核心设备组每日采样分钟占比热力矩阵"),
         "logs": shot_figure("17_logs.jpg", "图 3-17 运行日志：左侧年-月两级可折叠目录树与文件名过滤，右侧多条件筛选与导出"),
-        "ai_assistant": shot_figure("21_ai_assistant.jpg", "图 3-18 AI 运维助手弹窗（DeepSeek + Harness）：全站巡检表格、展开的 Harness 工具调用轨迹与大屏联动胶囊"),
+        "ai_assistant": shot_figure("21_ai_assistant.jpg", "图 3-18 AI 运维助手工作台（DeepSeek + Harness）：可调大小窗口、左侧历史指令筛选栏、日志/结果分屏与底部等候序列（排队/排序/插入当前/删除）"),
         "d_ov": shot_figure("18_scdfe_d_overview.jpg", "图 4-1 scdfe_d 设备采集总览：设备/点表/控调点统计、采集周期设置与最近 40 批耗时曲线"),
         "d_meas": shot_figure("19_scdfe_d_measurements.jpg", "图 4-2 scdfe_d 量测与参数：按设备表核对当前值/源时标/质量字，支持批量修改与草稿核对"),
         "d_ctrl": shot_figure("20_scdfe_d_controls.jpg", "图 4-3 scdfe_d 设备控制（指令下发）：遥控/遥调状态监视、闭锁校验、上下限拦截与回执追踪"),
@@ -1445,13 +1445,14 @@ def build_manual_html() -> str:
       </ul>
       __SHOT_LOGS__
 
-      <h3 id="sec-3-13" class="page-break">3.13 AI 运维助手弹窗（DeepSeek + Agent Harness，快捷键 <code>Ctrl + J</code>）</h3>
-      <p>点击顶栏右上角 <strong>「AI 助手」</strong>（或任意页面按 <code>Ctrl + J</code>、或在 <code>Ctrl + K</code> 命令面板里搜「AI」）即可呼出内置的实用化 AI 运维副驾。它不是只能空聊天的对话窗口，而是直接挂在 29 个真实 SCADA MCP 工具和界面联动能力上的受控 <strong>Agent Harness</strong>：</p>
+      <h3 id="sec-3-13" class="page-break">3.13 AI 运维助手工作台（DeepSeek + Agent Harness，快捷键 <code>Ctrl + J</code>）</h3>
+      <p>点击顶栏右上角 <strong>「AI 助手」</strong>（或任意页面按 <code>Ctrl + J</code>、或在 <code>Ctrl + K</code> 命令面板里搜「AI」）即可呼出内置的实用化 AI 运维工作台。它直接挂在 29 个真实 SCADA MCP 工具和界面联动能力之上，支持 <strong>≥50 名值班员独立并发交互互不冲突</strong>：</p>
       <ul>
-        <li><strong>DeepSeek 双模型 + 私有端点 + 离网巡检兜底</strong>：点弹窗右上角齿轮可配置 <code>DeepSeek-V3 (deepseek-chat)</code>、<code>DeepSeek-R1 (deepseek-reasoner，带折叠思维链)</code> 或局域网 Ollama / vLLM 等 OpenAI 兼容端点，支持一键「测试连接」，API Key 脱敏存于独立轻库 <code>scada_ai_assistant.db</code>；在南极纯离网或尚未填 Key 时，自动启用「本地离线巡检 Harness」，点击上方快捷芯片（全站巡检 / 告警排障 / 风机劣化 / 通信丢包 / 今日发电 / 当前页诊断）照样直接读库出报表。</li>
-        <li><strong>透明工具轨迹 + 界面双向联动</strong>：AI 每次查数都会实时流式展开 <strong>Harness 工具轨迹</strong>（显示调用了哪个 SCADA 工具、传参和耗时 ms）；回复底部附带可点击联动胶囊（如「打开告警中心 ↗」「定位 交流风电-1 ↗」「气象工况配置 ↗」），点击后自动跳转目标视图并把弹窗切为 <strong>右侧停靠副驾态</strong>，边盯大屏边看 AI 分析。</li>
-        <li><strong>工控安全审批门禁（Human-in-the-Loop）</strong>：只要 AI 计划执行告警确认、检修挂牌、气象推演、月报归档、修改量测上下限或下发 YK/YT 控调，Harness 会自动拦截并先做预检，在对话里弹出醒目的<strong>待审批卡片</strong>列出操作对象与风险，必须由值班员亲手点「批准执行」（高危控调还校验左下角控调锁）才会真正落盘并写入 <code>control_audit</code>。</li>
-        <li><strong>多会话与纪要导出</strong>：支持多会话切换、新建、删除确认，以及一键将整段巡检分析导出为 Markdown 纪要留底。</li>
+        <li><strong>窗口大小自由调节 + 14 套主画面主题 100% 跟随</strong>：居中悬浮态支持顶栏拖拽移动、双击顶栏最大化/还原、四边与四角 8 向自由拉伸缩放（尺寸与位置记忆至 <code>localStorage</code>）；切右侧停靠副驾态时支持左缘拖拽调宽（双击复位 <code>580px</code>）。全部样式复用 <code>ui-theme.css</code> 主题变量（零未定义变量），主画面切换 14 套亮/暗/科幻/毛玻璃主题时 AI 窗口即时同步。</li>
+        <li><strong>左侧历史指令栏（浏览 / 筛选 / 右键菜单 / 保护删除）</strong>：支持一键显隐与右缘拖拽调宽（双击复位 <code>240px</code>），内置关键词高亮 + 时间段（今天/近 24h/7d/30d）+ 状态（已完成/处理中/失败/已中止）筛选与滑动指示器；悬停单条或右键菜单可「查看结果」「填入编辑重发」「删除该条」「删除当前筛选」或「清空全部历史」（全部经内置模态确认框二次确认且默认聚焦取消，运行中任务自动保护禁删）；底部输入框支持 <code>↑ / ↓</code> 翻查历史指令。</li>
+        <li><strong>独立结果直览页 + 日志/结果/分屏三态</strong>：顶部单行分页栏支持 <strong>日志（<code>Alt+1</code>）</strong>、<strong>结果（<code>Alt+2</code>）</strong> 与 <strong>分屏（<code>Alt+S</code>，带中间可拖拽分隔条）</strong>；独立结果页全宽展示大表格与完整结构化报告，支持 <strong>上一份/下一份（<code>Alt+←/→</code>）</strong>、打印/另存 PDF、导出 Markdown 与结果全屏；日志页配备结构化步骤卡片（状态图标、<code>✓ 已达后端</code> 送达胶囊、耗时、<code>↳</code> 补充子指令树与工具调用轨迹）。</li>
+        <li><strong>指令排队、实时插入当前（Steer）、排序与中止</strong>：任务执行中继续发送指令会自动进入底部可折叠「等候序列」托盘，每条排队指令支持 <strong>拖拽/上下移排序</strong>、<strong><code>↳ 插入当前</code>（或 <code>Ctrl+Enter</code> 实时注入正在运行的 DeepSeek / Harness 循环）</strong>、<strong>撤回编辑</strong> 与 <strong>直接删除</strong>；执行中可随时一键 <strong>「中止」</strong> 安全停止并落盘，当前任务结束后自动顺次拉起下一条排队指令。</li>
+        <li><strong>DeepSeek 双模型 + 离网巡检兜底 + 50+ 人并发强隔离与工控审批门禁</strong>：支持 <code>DeepSeek-V3 / R1</code> 与 Ollama / vLLM 私有端点及纯离网巡检兜底；每个浏览器终端自动携带持久 <code>X-AI-Client-Id</code>，服务端基于 SQLite WAL 免锁并发读、线程局部 <code>allow_control</code> 隔离与 <code>128</code> 并发任务池，确保 50 人以上独立并发零锁库零串台；所有运维写与高危控调依然强制触发 Human-in-the-Loop 审批卡片，人工批准后才落盘并写入 <code>control_audit</code>。</li>
       </ul>
       __SHOT_AI_ASSISTANT__
 
@@ -1511,7 +1512,8 @@ def build_manual_html() -> str:
         <tbody>
           <tr><td class="mono">1 ~ 9</td><td>依次切首页 / 极地管控 / 态势 / 流向 / 潮流 / 设备 / 告警 / 通信 / 日志</td><td class="mono">0 / R</td><td><code>0</code> 直达「统计报表」，<code>R</code> 立即刷新当前页</td></tr>
           <tr><td class="mono">Ctrl + K</td><td>开全局命令面板（搜页面、搜 222 台设备、呼出 AI 助手、下载说明书）</td><td class="mono">Ctrl + J / /</td><td><code>Ctrl+J</code> 开/关 AI 运维助手，<code>/</code> 聚焦搜索框</td></tr>
-          <tr><td class="mono">Alt + ↑ / ↓</td><td>调整侧边栏当前分组内菜单顺序</td><td class="mono">Esc</td><td>关弹窗、浮出菜单和审计抽屉</td></tr>
+          <tr><td class="mono">Alt + ↑ / ↓</td><td>调整侧边栏当前分组内菜单顺序</td><td class="mono">Esc</td><td>关弹窗、菜单、全屏结果与审计抽屉</td></tr>
+          <tr><td class="mono">Alt + 1 / 2 / S</td><td>AI 工作台切日志 / 独立结果页 / 分屏（<code>Alt+←/→</code> 翻结果）</td><td class="mono">Ctrl + Enter / ↑↓</td><td>AI 运行中实时插入当前指令 / 输入框翻历史指令</td></tr>
           <tr><td class="mono">W A S D / Q E</td><td>在「3D 站区」前后左右漫游、上下升降</td><td class="mono">双击侧栏右缘</td><td>侧边栏宽度一键复位 216px</td></tr>
         </tbody>
       </table>
@@ -1560,8 +1562,9 @@ def build_manual_html() -> str:
           <tr><td class="mono">GET</td><td class="mono">/api/comm/completeness?days=14</td><td>近 7/14/30 天核心设备组每日采样完整率矩阵。</td></tr>
           <tr><td class="mono">GET/PUT</td><td class="mono">/api/weather</td><td>查或更新南极气象实测/补录与工况推演设置。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/logs/files &amp; /api/logs/read</td><td>年-月归档日志文件列表（支持 <code>?name=</code> 过滤）和日志检索。</td></tr>
-          <tr><td class="mono">GET/PUT/POST</td><td class="mono">/api/ai/config &amp; /test &amp; /sessions</td><td>AI 助手 DeepSeek 配置（Key 脱敏）、连通性测试与多会话增删查。</td></tr>
-          <tr><td class="mono">POST</td><td class="mono">/api/ai/chat/stream &amp; /api/ai/approve</td><td>DeepSeek + Harness SSE 流式对话，以及高危/运维写操作人工审批执行。</td></tr>
+          <tr><td class="mono">GET/PUT/POST</td><td class="mono">/api/ai/config &amp; /test &amp; /sessions</td><td>AI 助手 DeepSeek 配置（Key 脱敏）、连通性测试与按 <code>X-AI-Client-Id</code> 隔离的多会话增删查。</td></tr>
+          <tr><td class="mono">POST</td><td class="mono">/api/ai/chat/stream &amp; /approve</td><td>DeepSeek + Harness SSE 流式对话（支持 ≥50 人独立并发）与高危/运维写操作人工审批执行。</td></tr>
+          <tr><td class="mono">POST/GET/DEL</td><td class="mono">/api/ai/steer &amp; /cancel &amp; /history</td><td>运行中任务实时插队（Steer）、安全中止、并发态查询（<code>/status</code>）及指令级历史筛选/单删/批删/清空。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/manual &amp; /api/manual/download</td><td>在线看软件说明书，或加 <code>?format=html|pdf</code> 直接下载离线文件。</td></tr>
         </tbody>
       </table>
@@ -1659,7 +1662,7 @@ py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada
       <h3>11.1 目前已经扎扎实实做完的事</h3>
       <ul>
         <li><strong>把“值班盯盘”和“工程维护”彻底理清</strong>：<code>8981</code> 监控门户覆盖了首页大屏、极地气象推演、运行态势、全景流向、离线 3D 站区、按日/月/年统计与桑基图、专项分析（散点/氢储工艺/小多图）、一次潮流图、设备图、告警中心、通信完整率与年-月日志树共 12 个页面；<code>8980</code> 工作台把采集节拍、点表映射、批量调参、指令下发和诊断全部网页化。</li>
-        <li><strong>把高阶运维分析、自动归档、MCP 与站内 AI 助手弹窗一并落地</strong>：全面支持全量 6 项环境传感器自动识别；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风机分段三次理论基准与单机性能比 <code>PR</code> 劣化预警；新增纯 Python 3.11 标准库 <code>scada_mcp</code> 服务（Stdio / Streamable HTTP 8982，29 Tools + 7+2 Resources + 5 Prompts），并在门户顶栏内置基于 <strong>DeepSeek（V3/R1）+ Agent Harness</strong> 的 AI 运维助手弹窗（支持离网巡检兜底、流式思考与工具轨迹、右侧停靠副驾、大屏一键联动与 Human-in-the-Loop 工控审批门禁）。</li>
+        <li><strong>把高阶运维分析、自动归档、MCP 与站内多用户 AI 工作台一并落地</strong>：全面支持全量 6 项环境传感器自动识别；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风机分段三次理论基准与单机性能比 <code>PR</code> 劣化预警；新增纯 Python 3.11 标准库 <code>scada_mcp</code> 服务（Stdio / Streamable HTTP 8982，29 Tools + 7+2 Resources + 5 Prompts），并在门户顶栏内置基于 <strong>DeepSeek（V3/R1）+ Agent Harness</strong> 的全功能 AI 运维工作台（支持窗口自由缩放与停靠调宽、14 套主画面主题 100% 跟随、左侧历史指令筛选/右键/二次确认删除、独立结果直览页与分屏模式、等候序列排队/排序/实时插队/安全中止，以及基于 <code>X-AI-Client-Id</code> + SQLite WAL 免锁并发读的 ≥50 人独立并发隔离与 Human-in-the-Loop 工控审批门禁）。</li>
         <li><strong>把性能和体验卡点一个个抠掉了</strong>：依赖基线正式固化为 Python 3.11（<code>pyproject.toml</code> / <code>.python-version</code>），首页首屏不加载 3D 库，HTTP 开启长连接且静态大图免重复压缩，历史库做了 WAL 防阻塞、分批清理和永久小时汇总表，AI 会话独立存储于轻量 WAL 库 <code>scada_ai_assistant.db</code> 零写锁争抢；前端修复了徽标语义色、视图裁切、表头透字、弹窗快捷键穿透与控调竞态，并把国际化增量翻译和 14 套亮/暗主题调顺。</li>
         <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 53 张真机截图、8 讲 32 步手把手教学的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
       </ul>

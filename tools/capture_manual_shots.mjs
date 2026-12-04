@@ -527,46 +527,53 @@ const SHOTS = [
     waitExpr: `document.querySelector('#portal-manual-pop') && !document.querySelector('#portal-manual-pop').hidden`,
     afterWait: 400,
   },
-  // 3.13 AI 运维助手弹窗（居中全站巡检 + 工具调用轨迹展开）
+  // 3.13 AI 运维助手工作台（居中分屏模式 + 左侧历史指令栏 + 独立结果页 + 底部等候序列排队/插队托盘）
   {
     file: "21_ai_assistant.jpg",
     url: "http://127.0.0.1:8981/",
     wait: 2200,
-    quality: 82,
+    quality: 84,
     afterJs: `
       (async () => {
+        document.documentElement.setAttribute('data-theme', 'sci-fi-cyan');
         document.querySelector('#portal-ai-btn')?.click();
-        await new Promise(r => setTimeout(r, 900));
+        await new Promise(r => setTimeout(r, 700));
         const modal = document.querySelector('#ai-assistant-modal');
         if (modal?.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
-        document.querySelector('#ai-new-session-btn')?.click();
-        await new Promise(r => setTimeout(r, 900));
         document.querySelector('#ai-quick-bar [data-quick-id="patrol"]')?.click();
+        await new Promise(r => setTimeout(r, 1500));
+        document.querySelector('#ai-quick-bar [data-quick-id="wind"]')?.click();
+        await new Promise(r => setTimeout(r, 1500));
+        window.ScadaAiAssistant?.switchTab?.('split');
+        window.ScadaAiAssistant?.enqueue?.('核查近7天通信链路与采样完整率');
+        window.ScadaAiAssistant?.enqueue?.('复盘今日全站发电量与绿电占比');
       })();
     `,
-    waitExpr: `(document.querySelector('#ai-live-status')?.textContent || '').includes('次工具调用') && document.querySelectorAll('#ai-msg-list .ai-md-table tbody tr').length >= 4`,
-    afterWait: 300,
-    postJs: `document.querySelector('#ai-msg-list .ai-trace-box')?.setAttribute('open', 'open');`,
-    postWait: 250,
+    waitExpr: `document.querySelectorAll('#ai-res-body .ai-md-table tbody tr').length >= 10 && document.querySelectorAll('#ai-queue-list .ai-queue-item').length >= 2`,
+    afterWait: 350,
   },
-  // 示例 8 第 4 步：AI 助手右侧停靠副驾模式 + 左侧实时大屏联动 + 风机劣化诊断
+  // 示例 8 第 4 步：AI 助手跟随主画面浅色主题（极地冰蓝）+ 独立结果直览页全宽展示
   {
     file: "lab8_s4_ai_copilot.jpg",
     url: "http://127.0.0.1:8981/dispatch",
     wait: 2000,
-    quality: 80,
+    quality: 84,
     afterJs: `
       (async () => {
+        document.documentElement.setAttribute('data-theme', 'arctic-frost');
         document.querySelector('#portal-ai-btn')?.click();
-        await new Promise(r => setTimeout(r, 500));
+        await new Promise(r => setTimeout(r, 600));
         const modal = document.querySelector('#ai-assistant-modal');
-        if (modal && !modal.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
-        document.querySelector('#ai-new-session-btn')?.click();
-        await new Promise(r => setTimeout(r, 450));
-        document.querySelector('#ai-quick-bar [data-quick-id="wind"]')?.click();
+        if (modal?.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
+        document.querySelector('#ai-queue-clear-btn')?.click();
+        if (document.querySelectorAll('.ai-hist-item').length === 0) {
+          document.querySelector('#ai-quick-bar [data-quick-id="wind"]')?.click();
+          await new Promise(r => setTimeout(r, 1200));
+        }
+        window.ScadaAiAssistant?.switchTab?.('result');
       })();
     `,
-    waitExpr: `(document.querySelector('#ai-live-status')?.textContent || '').includes('次工具调用') && document.querySelectorAll('#ai-msg-list .ai-md-table tbody tr').length >= 10`,
+    waitExpr: `document.querySelector('#ai-stage-body')?.dataset.mode === 'result' && document.querySelectorAll('#ai-res-body .ai-md-table tbody tr').length >= 10`,
     afterWait: 350,
   },
 ];

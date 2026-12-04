@@ -206,9 +206,14 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 return self._json(200, self.service.ai_harness.test_connection(body))
             if path == "/api/ai/sessions":
                 body = self._read_json_body()
-                return self._json(200, self.service.ai_harness.create_session(str(body.get("title") or "新运维会话")))
+                cid = self._get_ai_client_id(body=body)
+                return self._json(200, self.service.ai_harness.create_session(
+                    str(body.get("title") or "新运维会话"),
+                    client_id=cid,
+                ))
             if path == "/api/ai/approve":
                 body = self._read_json_body()
+                cid = self._get_ai_client_id(body=body)
                 return self._json(
                     200,
                     self.service.ai_harness.resolve_approval(
@@ -216,8 +221,41 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                         decision=str(body.get("decision") or ""),
                         operator=str(body.get("operator") or "值班员"),
                         control_unlocked=bool(body.get("control_unlocked")),
+                        client_id=cid,
                     ),
                 )
+            if path == "/api/ai/steer":
+                body = self._read_json_body()
+                cid = self._get_ai_client_id(body=body)
+                return self._json(
+                    200,
+                    self.service.ai_harness.steer_active_task(
+                        str(body.get("text") or body.get("message") or ""),
+                        client_id=cid,
+                        target_req_id=str(body.get("req_id") or body.get("target_req_id") or ""),
+                    ),
+                )
+            if path == "/api/ai/cancel":
+                body = self._read_json_body()
+                cid = self._get_ai_client_id(body=body)
+                return self._json(
+                    200,
+                    self.service.ai_harness.cancel_active_task(
+                        client_id=cid,
+                        target_req_id=str(body.get("req_id") or body.get("target_req_id") or ""),
+                    ),
+                )
+            if path == "/api/ai/history/delete-batch":
+                body = self._read_json_body()
+                cid = self._get_ai_client_id(body=body)
+                req_ids = body.get("req_ids")
+                if not isinstance(req_ids, list):
+                    raise ValueError("req_ids 必须为数组")
+                return self._json(200, self.service.ai_harness.delete_command_history(req_ids, client_id=cid))
+            if path == "/api/ai/history/clear":
+                body = self._read_json_body()
+                cid = self._get_ai_client_id(body=body)
+                return self._json(200, self.service.ai_harness.clear_command_history(client_id=cid))
             if path == "/api/ai/chat/stream":
                 body = self._read_json_body()
                 return self._serve_ai_chat_stream(body)
@@ -253,14 +291,30 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             LOG.exception("Portal POST error on %s", path)
             return self._json(500, {"error": "服务器内部错误，请查看运行日志"})
 
+    def _get_ai_client_id(self, *, query: dict | None = None, body: dict | None = None) -> str:
+        """提取 AI 客户端独立隔离标识，确保 >=50 人并发独立使用互不干扰。"""
+        hdr = (self.headers.get("X-AI-Client-Id") or "").strip() if self.headers else ""
+        if hdr:
+            return hdr
+        if isinstance(body, dict) and body.get("client_id"):
+            return str(body.get("client_id")).strip()
+        if isinstance(query, dict) and query.get("client_id"):
+            return str(query.get("client_id")).strip()
+        return "default"
+
     def do_DELETE(self):
         parsed = urlsplit(self.path)
         parts = [unquote(p) for p in parsed.path.split("/") if p]
+        query = {k: v[0] for k, v in parse_qs(parsed.query, keep_blank_values=False).items() if v}
         try:
             if len(parts) == 3 and parts[:2] == ["api", "maintenance"] and parts[2]:
                 return self._json(200, self.service.clear_maintenance(parts[2]))
             if len(parts) == 4 and parts[:3] == ["api", "ai", "sessions"] and parts[3]:
-                return self._json(200, self.service.ai_harness.delete_session(parts[3]))
+                cid = self._get_ai_client_id(query=query)
+                return self._json(200, self.service.ai_harness.delete_session(parts[3], client_id=cid))
+            if len(parts) == 4 and parts[:3] == ["api", "ai", "history"] and parts[3]:
+                cid = self._get_ai_client_id(query=query)
+                return self._json(200, self.service.ai_harness.delete_command_history([parts[3]], client_id=cid))
             return self._method_not_allowed()
         except ValueError as exc:
             return self._json(400, {"error": str(exc)})
@@ -270,6 +324,7 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
 
     def _serve_ai_chat_stream(self, body: dict):
         """以 SSE 流式返回 DeepSeek + Agent Harness 思考链、工具调用轨迹与回复正文。"""
+        cid = self._get_ai_client_id(body=body)
         self.close_connection = True
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -278,13 +333,16 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         self.send_header("X-Accel-Buffering", "no")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
+        gen = self.service.ai_harness.stream_chat(
+            message=str(body.get("message") or ""),
+            session_id=body.get("session_id"),
+            ui_context=body.get("ui_context") if isinstance(body.get("ui_context"), dict) else None,
+            model_override=body.get("model"),
+            client_id=cid,
+            req_id=str(body.get("req_id") or "") or None,
+        )
         try:
-            for event_name, payload in self.service.ai_harness.stream_chat(
-                message=str(body.get("message") or ""),
-                session_id=body.get("session_id"),
-                ui_context=body.get("ui_context") if isinstance(body.get("ui_context"), dict) else None,
-                model_override=body.get("model"),
-            ):
+            for event_name, payload in gen:
                 data_str = json.dumps(browser_safe(payload), ensure_ascii=False, separators=(",", ":"))
                 chunk = f"event: {event_name}\ndata: {data_str}\n\n".encode("utf-8")
                 self.wfile.write(chunk)
@@ -299,6 +357,11 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 ).encode("utf-8")
                 self.wfile.write(err_chunk)
                 self.wfile.flush()
+            except Exception:
+                pass
+        finally:
+            try:
+                gen.close()
             except Exception:
                 pass
 
@@ -575,12 +638,26 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 return self._json(200, self.service.get_weather_state())
             if path == "/api/ai/config":
                 return self._json(200, self.service.ai_harness.get_public_config())
+            if path == "/api/ai/status":
+                cid = self._get_ai_client_id(query=query)
+                return self._json(200, self.service.ai_harness.get_runtime_status(client_id=cid))
+            if path == "/api/ai/history":
+                cid = self._get_ai_client_id(query=query)
+                limit_val = _parse_int(query.get("limit"), "limit", default=120, min_val=1, max_val=300)
+                return self._json(200, self.service.ai_harness.list_command_history(
+                    client_id=cid,
+                    keyword=query.get("keyword") or query.get("q") or "",
+                    status=query.get("status") or "all",
+                    limit=limit_val,
+                ))
             if path == "/api/ai/sessions":
+                cid = self._get_ai_client_id(query=query)
                 limit_val = _parse_int(query.get("limit"), "limit", default=30, min_val=1, max_val=100)
-                return self._json(200, self.service.ai_harness.list_sessions(limit=limit_val))
+                return self._json(200, self.service.ai_harness.list_sessions(limit=limit_val, client_id=cid))
             if len(parts) == 5 and parts[:3] == ["api", "ai", "sessions"] and parts[4] == "messages":
+                cid = self._get_ai_client_id(query=query)
                 limit_val = _parse_int(query.get("limit"), "limit", default=80, min_val=1, max_val=200)
-                return self._json(200, self.service.ai_harness.get_session_messages(parts[3], limit=limit_val))
+                return self._json(200, self.service.ai_harness.get_session_messages(parts[3], limit=limit_val, client_id=cid))
             if path == "/api/logs/read":
                 limit_val = _parse_int(query.get("limit"), "limit", default=300, min_val=10, max_val=1000)
                 return self._json(200, self.service.read_logs(
@@ -661,7 +738,8 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
 class PortalServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
-    request_queue_size = LISTEN_BACKLOG
+    # 保障 >=50 人并发 HTTP / SSE AI 会话连接队列充裕不丢包
+    request_queue_size = max(128, LISTEN_BACKLOG)
 
     def __init__(self, server_address, handler_class, *, service: PortalService):
         self.service = service
