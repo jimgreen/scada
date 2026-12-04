@@ -7,7 +7,7 @@ import path from "node:path";
 
 const CHROME = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const OUT_DIR = "D:\\codex\\scada\\docs\\manual_shots";
-const PORT = 9237;
+const PORT = 9240 + Math.floor(Math.random() * 400);
 const VIEW_W = 1360;
 const VIEW_H = 820;
 
@@ -575,6 +575,187 @@ const SHOTS = [
     `,
     waitExpr: `document.querySelector('#ai-stage-body')?.dataset.mode === 'result' && document.querySelectorAll('#ai-res-body .ai-md-table tbody tr').length >= 10`,
     afterWait: 350,
+  },
+  // 3.13 / 示例 9 补图 1：AI 工作台 DeepSeek 配置抽屉与连通测试反馈
+  {
+    file: "22_ai_settings.jpg",
+    url: "http://127.0.0.1:8981/",
+    wait: 1800,
+    quality: 84,
+    afterJs: `
+      (async () => {
+        document.documentElement.setAttribute('data-theme', 'sci-fi-cyan');
+        document.querySelector('#portal-ai-btn')?.click();
+        await new Promise(r => setTimeout(r, 600));
+        const modal = document.querySelector('#ai-assistant-modal');
+        if (modal?.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
+        window.ScadaAiAssistant?.switchTab?.('log');
+        const pane = document.querySelector('#ai-settings-pane');
+        if (pane?.hidden) document.querySelector('#ai-settings-btn')?.click();
+        await new Promise(r => setTimeout(r, 250));
+        const preset = document.querySelector('#ai-cfg-preset');
+        if (preset) { preset.value = 'offline'; preset.dispatchEvent(new Event('change', { bubbles: true })); }
+        document.querySelector('#ai-cfg-test')?.click();
+      })();
+    `,
+    waitExpr: `!(document.querySelector('#ai-settings-pane')?.hidden) && (document.querySelector('#ai-cfg-msg')?.textContent || '').includes('连通')`,
+    afterWait: 300,
+  },
+  // 3.13 / 示例 9 补图 2：AI 历史指令栏关键词筛选高亮 + 二次确认删除安全弹窗（默认聚焦取消）
+  {
+    file: "23_ai_history_ctx.jpg",
+    url: "http://127.0.0.1:8981/",
+    wait: 1800,
+    quality: 84,
+    afterJs: `
+      (async () => {
+        document.documentElement.setAttribute('data-theme', 'sci-fi-cyan');
+        document.querySelector('#portal-ai-btn')?.click();
+        await new Promise(r => setTimeout(r, 600));
+        const modal = document.querySelector('#ai-assistant-modal');
+        if (modal?.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
+        const pane = document.querySelector('#ai-settings-pane');
+        if (pane && !pane.hidden) document.querySelector('#ai-settings-btn')?.click();
+        if (document.querySelectorAll('.ai-hist-item').length < 2) {
+          document.querySelector('#ai-quick-bar [data-quick-id="patrol"]')?.click();
+          await new Promise(r => setTimeout(r, 1200));
+          document.querySelector('#ai-quick-bar [data-quick-id="wind"]')?.click();
+          await new Promise(r => setTimeout(r, 1200));
+        }
+        const srch = document.querySelector('#ai-hist-search');
+        if (srch) {
+          srch.value = '风机';
+          srch.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        await new Promise(r => setTimeout(r, 200));
+        document.querySelector('.ai-hist-del')?.click();
+      })();
+    `,
+    waitExpr: `!(document.querySelector('#ai-confirm-modal')?.hidden)`,
+    afterWait: 250,
+  },
+  // 3.13 补图 3：AI 工作台右侧停靠副驾态（左侧完整显示运行态势大屏，右侧独立结果/诊断同步联动）
+  {
+    file: "25_ai_docked.jpg",
+    url: "http://127.0.0.1:8981/dispatch",
+    wait: 2000,
+    quality: 84,
+    afterJs: `
+      (async () => {
+        document.documentElement.setAttribute('data-theme', 'sci-fi-cyan');
+        document.querySelector('#portal-ai-btn')?.click();
+        await new Promise(r => setTimeout(r, 600));
+        const confirmDlg = document.querySelector('#ai-confirm-modal');
+        if (confirmDlg && !confirmDlg.hidden) document.querySelector('#ai-confirm-cancel')?.click();
+        const srch = document.querySelector('#ai-hist-search');
+        if (srch && srch.value) { srch.value = ''; srch.dispatchEvent(new Event('input', { bubbles: true })); }
+        const modal = document.querySelector('#ai-assistant-modal');
+        if (modal && !modal.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
+        const shell = document.querySelector('#ai-body-shell');
+        if (shell && !shell.classList.contains('sb-collapsed')) document.querySelector('#ai-sidebar-toggle')?.click();
+        window.ScadaAiAssistant?.switchTab?.('result');
+        if (document.querySelectorAll('#ai-res-body .ai-md-table tbody tr').length < 4) {
+          document.querySelector('#ai-quick-bar [data-quick-id="patrol"]')?.click();
+        }
+      })();
+    `,
+    waitExpr: `document.querySelector('#ai-assistant-modal')?.classList.contains('is-docked') && document.querySelectorAll('#ai-res-body .ai-md-table tbody tr').length >= 4`,
+    afterWait: 350,
+  },
+  // 3.6 补图：统计报表跨年同期对比（YoY）+ 多源曲线模式
+  {
+    file: "26_stat_yoy_multi.jpg",
+    url: "http://127.0.0.1:8981/statistics",
+    wait: 1800,
+    quality: 80,
+    beforeWaitExpr: `document.querySelector('#st-k-gen') && document.querySelector('#st-k-gen').textContent.trim() !== '—'`,
+    afterJs: `
+      document.querySelector('[data-st-mode="sources"]')?.click();
+      const yoy = document.querySelector('#st-compare-yoy');
+      if (yoy && !yoy.checked) yoy.click();
+    `,
+    afterWait: 900,
+  },
+  // 3.9 补图：设备图单机 24h 历史曲线 + 昨日同比勾选态
+  {
+    file: "27_device_trend.jpg",
+    url: "http://127.0.0.1:8981/devices",
+    wait: 2200,
+    quality: 80,
+    afterJs: `
+      (async () => {
+        const items = [...document.querySelectorAll('#dev-list .dev-item')];
+        if (items[0]) items[0].click();
+        await new Promise(r => setTimeout(r, 900));
+        const hrs = document.querySelector('#trend-hours');
+        if (hrs) { hrs.value = '24'; hrs.dispatchEvent(new Event('change', { bubbles: true })); }
+        await new Promise(r => setTimeout(r, 700));
+        const prev = document.querySelector('#trend-compare-prev');
+        if (prev && !prev.checked) prev.click();
+      })();
+    `,
+    afterWait: 1800,
+  },
+  // 3.10 补图：告警中心「检修挂牌」操作弹窗（不提交写库）
+  {
+    file: "28_alarm_maintenance.jpg",
+    url: "http://127.0.0.1:8981/alarms",
+    wait: 2200,
+    quality: 80,
+    afterJs: `
+      (async () => {
+        const grp = document.querySelector('#alarm-group-rtu');
+        if (grp && grp.checked) grp.click();
+        await new Promise(r => setTimeout(r, 700));
+        document.querySelector('#alarm-tbody [data-alarm-maint]')?.click();
+        await new Promise(r => setTimeout(r, 350));
+        const op = document.querySelector('#alarm-note-operator');
+        const tx = document.querySelector('#alarm-note-text');
+        if (op) op.value = '值班员-李工';
+        if (tx) tx.value = '风机叶片除冰例行检修挂牌 4 小时';
+      })();
+    `,
+    afterWait: 1400,
+  },
+  // 4.2 补图：scdfe_d 量测定义（/mappings）
+  {
+    file: "29_scdfe_d_mappings.jpg",
+    url: "http://127.0.0.1:8980/mappings",
+    wait: 1800,
+    quality: 80,
+  },
+  // 4.3 补图：scdfe_d 指令定义（/control-mappings）
+  {
+    file: "30_scdfe_d_control_mappings.jpg",
+    url: "http://127.0.0.1:8980/control-mappings",
+    wait: 1800,
+    quality: 80,
+  },
+  // 4.4 补图 1：scdfe_d 运行日志与记录（/logs，点击采集批次展示真实流水）
+  {
+    file: "31_scdfe_d_logs.jpg",
+    url: "http://127.0.0.1:8980/logs",
+    wait: 1800,
+    quality: 80,
+    afterJs: `
+      const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('采集批次'));
+      if (btn) btn.click();
+    `,
+    afterWait: 800,
+  },
+  // 4.4 补图 2：scdfe_d 运行诊断（/diagnostics）
+  {
+    file: "32_scdfe_d_diagnostics.jpg",
+    url: "http://127.0.0.1:8980/diagnostics",
+    wait: 1800,
+    quality: 80,
+  },
+  // 4.4 补图 3：scdfe_d 采样管理（/point-trends）
+  {
+    file: "33_scdfe_d_point_trends.jpg",
+    url: "http://127.0.0.1:8980/point-trends",
+    wait: 1800,
+    quality: 80,
   },
 ];
 

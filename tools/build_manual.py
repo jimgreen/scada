@@ -341,20 +341,53 @@ def build_labs_html() -> str:
                     "图 5-31（第 3 步）侧边栏折叠为 58px 图标轨，并展开顶栏「软件说明书」下载菜单",
                 ),
                 (
-                    "按 Ctrl+J 打开 AI 运维工作台，切独立结果页与浅色主题跟随",
-                    "点击顶栏右上角 <strong>「AI 助手」</strong>（或按 <code>Ctrl + J</code>）呼出可拖拽、8 向拉伸调大小的 AI 运维工作台；主画面切换 14 套亮/暗主题时 AI 窗口 100% 同步跟随。点上方 <strong>「风机劣化」</strong> 快捷芯片执行诊断，点击分页栏 <strong>「结果」</strong>（<code>Alt + 2</code>）或 <strong>「分屏」</strong>（<code>Alt + S</code>）即可全宽直览 11 台风机 <code>PR%</code> 大表，并支持上下份切换、打印/另存 PDF、导出 Markdown 及「打开专项分析 ↗」「定位 交流风电-1 ↗」大屏联动；也可随时停靠右侧并拖宽边盯大屏边问答。",
+                    "按 Ctrl+J 打开 AI 运维工作台，验证浅色主题跟随与独立结果页",
+                    "点击顶栏右上角 <strong>「AI 助手」</strong>（或按 <code>Ctrl + J</code>）呼出 AI 运维工作台；切换主画面为浅色「极地冰蓝」主题时 AI 窗口 100% 同步跟随。点分页栏 <strong>「结果」</strong>（<code>Alt + 2</code>）全宽直览 11 台风机 <code>PR%</code> 劣化大表，并支持上下份翻阅、打印/另存 PDF 与导出 Markdown。",
                     "lab8_s4_ai_copilot.jpg",
-                    "图 5-32（第 4 步）AI 运维工作台随主画面切换浅色「极地冰蓝」主题，并在独立「结果」直览页展示 11 台风机劣化诊断大表",
+                    "图 5-32（第 4 步）AI 运维工作台随主画面切换浅色「极地冰蓝」主题，并在独立「结果」直览页全宽展示诊断大表",
                 ),
             ],
-            expect="侧栏模式、主题、语言、AI 窗口尺寸/位置与分屏比例自动记住；AI 助手在离网与 DeepSeek 模式下均支持 ≥50 人独立并发交互不冲突，所有高危写操作与历史删除均必经人工二次确认。",
+            expect="侧栏模式、主题、语言与 AI 窗口尺寸/位置偏好自动记住；主画面切换 14 套亮暗主题时 AI 工作台零延迟同步。",
+        ),
+        render_lab_section(
+            lab_id="lab-9",
+            title="示例 9：AI 运维工作台全流程实战（配模型、排队插队、历史删查与停靠联动）",
+            tag="AI 工作台 · 4 步",
+            intro="上手掌握新版 AI 运维工作台的每一项高频操作：配置 DeepSeek / 离网巡检、执行指令排队与实时插队、筛选并安全删除历史指令，以及切换右侧停靠副驾边看大屏边问答（支持 ≥50 人独立并发不冲突）。",
+            steps=[
+                (
+                    "展开设置抽屉选择 DeepSeek / 离网预设并点击「测试连接」",
+                    "按 <code>Ctrl + J</code> 打开 AI 运维工作台，点击右上角齿轮图标展开设置抽屉：可直接选择「DeepSeek 官方 V3/R1」「本地 Ollama」或「本地离线巡检 Harness」预设，填入 API Key（脱敏存储）与最大工具步数，点击 <strong>「测试连接」</strong> 确认出现绿色「连通成功」后保存。",
+                    "22_ai_settings.jpg",
+                    "图 5-33（第 1 步）展开 AI 工作台设置抽屉，选择模型预设并点击「测试连接」验证就绪",
+                ),
+                (
+                    "切「分屏」对照日志与结果，体验指令排队、排序与「插入当前」",
+                    "点击分页栏 <strong>「分屏」</strong>（<code>Alt + S</code>），连续触发巡检任务；当前任务执行期间继续发送的新指令会自动落入底部 <strong>「等候序列」</strong> 托盘，可拖拽或点 <code>↑ / ↓</code> 调整顺序，点 <code>↳ 插入当前</code>（或 <code>Ctrl + Enter</code>）可实时注入正在执行的推理循环，也能一键 <strong>「中止」</strong> 或移除队列项。",
+                    "21_ai_assistant.jpg",
+                    "图 5-34（第 2 步）分屏模式下同时查看结构化步骤日志与结果页，并在底部「等候序列」管理排队、插队与中止",
+                ),
+                (
+                    "在左侧历史指令栏按关键词筛选，通过右键/删除按钮二次确认清理",
+                    "在左侧「历史指令」搜索框输入关键字（如「风机」），可叠加时间段与状态下拉快速定位历史记录；悬停单条点 <code>×</code> 或右键呼出菜单选择「删除该条 / 删除当前筛选 / 清空全部历史」，均会弹出内置安全确认框（默认聚焦「取消」防误触，且自动保护运行中任务不可删）。",
+                    "23_ai_history_ctx.jpg",
+                    "图 5-35（第 3 步）左侧历史指令栏关键词筛选，并弹出默认聚焦「取消」的删除历史二次确认对话框",
+                ),
+                (
+                    "切换右侧停靠副驾态，拖拽左缘调宽并边看大屏边用联动胶囊跳转",
+                    "点击顶栏停靠图标将 AI 工作台贴靠到屏幕右侧（不遮挡左侧监控大屏，鼠标放左缘可自由拖宽，双击复位 580px），点击结果底部的 <strong>「打开专项分析 ↗」「定位 交流风电-1 ↗」</strong> 即可在左侧大屏即时联动切换目标设备。",
+                    "25_ai_docked.jpg",
+                    "图 5-36（第 4 步）AI 工作台右侧停靠副驾态：左侧完整保留运行态势大屏，右侧直览诊断大表与一键跳转按钮",
+                ),
+            ],
+            expect="每位值班员浏览器独立携带 X-AI-Client-Id，后端支持 ≥50 人同时流式问答、排队插队与删除各自历史零冲突；所有写操作与历史删除均受人工二次确认保护。",
         ),
     ]
     return "\n".join(labs)
 
 
 def build_manual_html() -> str:
-    """构建 11 章平实通俗、含 53 张真实高清截图的离线 HTML 软件说明书。"""
+    """构建 11 章平实通俗、含 70 张真实高清截图的离线 HTML 软件说明书。"""
     build_date = datetime.now().strftime("%Y-%m-%d")
 
     shots = {
@@ -365,20 +398,33 @@ def build_manual_html() -> str:
         "energyflow": shot_figure("05_energyflow.jpg", "图 3-5 全景流向：风电、光伏、电储、氢能、柴发与科考负荷 6 大节点双向能量流动"),
         "scene3d": shot_figure("06_scene3d.jpg", "图 3-6 3D 站区：南十字星主楼、旋转风机、光伏阵、储能舱、储氢站与右侧实时检视抽屉"),
         "stat_bar": shot_figure("07_statistics_bar.jpg", "图 3-7 统计报表（电量柱线）：24 小时逐时发电柱、总负荷红线、顶部紧凑指标条与吸底合计表"),
-        "stat_sankey": shot_figure("08_statistics_sankey.jpg", "图 3-8 统计报表（能流桑基）：一眼看清各路电源电量分别流向常规负荷与制氢的比例"),
-        "an_gen": shot_figure("09_analytics_gen.jpg", "图 3-9 专项分析（源荷特性）：风速-风电与辐照-光伏真实历史散点图，以及单机实时出力条"),
-        "an_storage": shot_figure("10_analytics_storage.jpg", "图 3-10 专项分析（储能与氢能）：8 套电化学储能均衡条、氢能工艺 SVG 实时流向与 24h 走势"),
-        "an_multi": shot_figure("11_analytics_multi.jpg", "图 3-11 专项分析（多测点小多图）：左侧勾选最多 8 项测点，右侧独立子图同轴并列联动读数"),
-        "powerflow": shot_figure("12_powerflow.jpg", "图 3-12 潮流图：真实 qinling.svg 一次接线图、支路动态潮流箭头、实时量测与左下角小地图"),
-        "devices": shot_figure("13_devices.jpg", "图 3-13 设备图：全站 222 台设备分类台账、实时量测、限值修改、就地控调与历史趋势"),
-        "alarms": shot_figure("14_alarms.jpg", "图 3-14 告警中心：活动/历史告警筛选、按 RTU 折叠、检修挂牌隐藏、确认留痕与 CSV 导出"),
-        "comm_ov": shot_figure("15_comm_overview.jpg", "图 3-15 通信图（RTU 与通道）：主站链路健康卡片、RTU 连接心跳与通道收发错帧监视"),
-        "comm_cp": shot_figure("16_comm_completeness.jpg", "图 3-16 通信图（数据完整率）：近 14 天核心设备组每日采样分钟占比热力矩阵"),
-        "logs": shot_figure("17_logs.jpg", "图 3-17 运行日志：左侧年-月两级可折叠目录树与文件名过滤，右侧多条件筛选与导出"),
-        "ai_assistant": shot_figure("21_ai_assistant.jpg", "图 3-18 AI 运维助手工作台（DeepSeek + Harness）：可调大小窗口、左侧历史指令筛选栏、日志/结果分屏与底部等候序列（排队/排序/插入当前/删除）"),
+        "stat_yoy_multi": shot_figure("26_stat_yoy_multi.jpg", "图 3-8 统计报表（多源曲线 + 跨年同期对比）：勾选「同期对比」并切多源折线，去年无记录时如实提示不造假"),
+        "stat_sankey": shot_figure("08_statistics_sankey.jpg", "图 3-9 统计报表（能流桑基）：一眼看清各路电源电量分别流向常规负荷与制氢的比例"),
+        "an_gen": shot_figure("09_analytics_gen.jpg", "图 3-10 专项分析（源荷特性）：风速-风电与辐照-光伏真实历史散点图，以及单机实时出力条"),
+        "an_storage": shot_figure("10_analytics_storage.jpg", "图 3-11 专项分析（储能与氢能）：8 套电化学储能均衡条、氢能工艺 SVG 实时流向与 24h 走势"),
+        "an_multi": shot_figure("11_analytics_multi.jpg", "图 3-12 专项分析（多测点小多图）：左侧勾选最多 8 项测点，右侧独立子图同轴并列联动读数"),
+        "powerflow": shot_figure("12_powerflow.jpg", "图 3-13 潮流图：真实 qinling.svg 一次接线图、支路动态潮流箭头、实时量测与左下角小地图"),
+        "devices": shot_figure("13_devices.jpg", "图 3-14 设备图：全站 222 台设备分类台账、实时量测、限值修改与就地控调"),
+        "device_trend": shot_figure("27_device_trend.jpg", "图 3-15 设备图（单机历史曲线与昨日同比）：支持选日期、昨日同比、自动双轴、1h–24h 窗与 CSV 导出"),
+        "alarms": shot_figure("14_alarms.jpg", "图 3-16 告警中心：活动/历史告警筛选、按 RTU 折叠、隐藏挂牌、确认留痕与 CSV 导出"),
+        "alarm_maint": shot_figure("28_alarm_maintenance.jpg", "图 3-17 告警中心（检修挂牌操作弹窗）：填写值班操作人与挂牌原因，计划检修期间屏蔽误报刷屏"),
+        "comm_ov": shot_figure("15_comm_overview.jpg", "图 3-18 通信图（RTU 与通道）：主站链路健康卡片、RTU 连接心跳与通道收发错帧监视"),
+        "comm_cp": shot_figure("16_comm_completeness.jpg", "图 3-19 通信图（数据完整率）：近 14 天核心设备组每日采样分钟占比热力矩阵"),
+        "logs": shot_figure("17_logs.jpg", "图 3-20 运行日志：左侧年-月两级可折叠目录树与文件名过滤，右侧多条件筛选与导出"),
+        "ai_assistant": shot_figure("21_ai_assistant.jpg", "图 3-21 AI 运维工作台（居中分屏 + 等候序列）：左侧历史筛选栏、日志/结果分屏、实时送达状态与排队/插队/中止控件"),
+        "ai_settings": shot_figure("22_ai_settings.jpg", "图 3-22 AI 工作台（DeepSeek 模型配置与测试连接）：预设切换、API Base URL、脱敏 Key、步数与高危控调开关"),
+        "ai_history_ctx": shot_figure("23_ai_history_ctx.jpg", "图 3-23 AI 工作台（历史筛选与二次确认删除）：关键字筛选历史指令并弹出默认聚焦「取消」的安全确认框"),
+        "ai_docked": shot_figure("25_ai_docked.jpg", "图 3-24 AI 工作台（右侧停靠副驾与大屏联动）：左缘可拖宽，边盯运行态势大屏边查看风机诊断并一键跳转"),
         "d_ov": shot_figure("18_scdfe_d_overview.jpg", "图 4-1 scdfe_d 设备采集总览：设备/点表/控调点统计、采集周期设置与最近 40 批耗时曲线"),
-        "d_meas": shot_figure("19_scdfe_d_measurements.jpg", "图 4-2 scdfe_d 量测与参数：按设备表核对当前值/源时标/质量字，支持批量修改与草稿核对"),
-        "d_ctrl": shot_figure("20_scdfe_d_controls.jpg", "图 4-3 scdfe_d 设备控制（指令下发）：遥控/遥调状态监视、闭锁校验、上下限拦截与回执追踪"),
+        "d_meas": shot_figure("19_scdfe_d_measurements.jpg", "图 4-2 scdfe_d 量测与参数（/measurements）：按设备表核对当前值/源时标/质量字，支持批量修改与草稿核对"),
+        "d_mappings": shot_figure("29_scdfe_d_mappings.jpg", "图 4-3 scdfe_d 量测定义（/mappings）：管理设备量测属性与前置 scdfe_c.db YC/YX 点号及换算系数的映射"),
+        "d_ctrl": shot_figure("20_scdfe_d_controls.jpg", "图 4-4 scdfe_d 指令下发（/controls）：遥控/遥调状态监视、闭锁校验、上下限拦截与回执追踪"),
+        "d_ctrl_map": shot_figure("30_scdfe_d_control_mappings.jpg", "图 4-5 scdfe_d 指令定义（/control-mappings）：维护全站 395 个 YK/YT 控制点的前置点号与上下限定义"),
+        "d_logs": shot_figure("31_scdfe_d_logs.jpg", "图 4-6 scdfe_d 运行日志与记录（/logs）：年-月日志归档树、采集/控调日志流水与配置变更记录"),
+        "d_diag": shot_figure("32_scdfe_d_diagnostics.jpg", "图 4-7 scdfe_d 运行诊断（/diagnostics）：单批采集 P50/P95/P99 分段耗时与慢写库/异常监控"),
+        "d_trends": shot_figure("33_scdfe_d_point_trends.jpg", "图 4-8 scdfe_d 采样管理（/point-trends）：按单个测点添加实时采样曲线、双轴缩放与 CSV 导出"),
+        "ui_sidebar": shot_figure("lab8_s3_rail_manual.jpg", "图 6-1 侧边栏折叠为 58px 极窄图标轨与顶栏「软件说明书」下拉入口"),
+        "ui_theme": shot_figure("lab8_s2_theme_lang.jpg", "图 6-2 顶栏语言与主题面板：一键切换中/英/俄三语与 14 套亮/暗配色主题"),
     }
 
     template = r"""<!doctype html>
@@ -844,14 +890,19 @@ def build_manual_html() -> str:
       border-radius: 10px;
       background: #f8fafc;
       text-align: center;
+      max-width: 100%;
+      overflow: hidden;
     }
-    .arch-figure svg { width: 100%; max-width: 820px; height: auto; }
+    .arch-figure svg { display: block; margin: 0 auto; width: 100%; max-width: 100%; height: auto; }
     .arch-cap { margin-top: 6px; font-size: 12px; color: var(--ink-3); }
 
-    /* 实景截图块（按 A4 纸面黄金高度控高居中，兼顾清晰度与紧凑分页） */
+    /* 实景截图块（严格锁死版心宽度防超宽，按 A4 纸面黄金高度控高居中） */
     .shot-fig {
       margin: 8px 0 14px;
       padding: 6px;
+      max-width: 100%;
+      width: 100%;
+      overflow: hidden;
       border: 1px solid var(--line-strong);
       border-radius: 8px;
       background: #f8fafc;
@@ -864,14 +915,16 @@ def build_manual_html() -> str:
       margin: 0 auto;
       max-width: 100%;
       width: auto;
-      max-height: 92mm;
+      max-height: 90mm;
       height: auto;
+      object-fit: contain;
       border-radius: 5px;
       border: 1px solid #cbd5e1;
       background: #040a17;
     }
     .shot-fig.step-fig img {
-      max-height: 76mm;
+      max-width: 100%;
+      max-height: 74mm;
     }
     .shot-fig figcaption {
       margin-top: 5px;
@@ -879,12 +932,15 @@ def build_manual_html() -> str:
       color: var(--ink-3);
       text-align: center;
       line-height: 1.4;
+      overflow-wrap: anywhere;
     }
 
     /* 实战示例教学卡片（每步带图） */
     .lab-card {
       margin: 16px 0 24px;
       padding: 16px 18px;
+      max-width: 100%;
+      overflow: hidden;
       border: 1px solid #bae6fd;
       border-radius: 11px;
       background: #f8fbff;
@@ -1121,9 +1177,9 @@ def build_manual_html() -> str:
       td code { font-size: 7.9pt; word-break: break-all; }
       pre, .callout, .feat-card, .arch-figure { break-inside: avoid; page-break-inside: avoid; max-width: 100%; }
       pre { font-size: 8pt; padding: 7px 9px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
-      .shot-fig { margin: 5px 0 9px; padding: 4px; }
-      .shot-fig img { max-height: 92mm; }
-      .shot-fig.step-fig img { max-height: 75mm; }
+      .shot-fig { margin: 5px 0 9px; padding: 4px; max-width: 100% !important; width: 100% !important; overflow: hidden !important; }
+      .shot-fig img { max-width: 100% !important; width: auto !important; max-height: 88mm !important; height: auto !important; object-fit: contain; }
+      .shot-fig.step-fig img { max-width: 100% !important; max-height: 72mm !important; }
       .shot-fig figcaption { font-size: 8.5pt; margin-top: 3px; }
       .lab-card { margin: 8px 0 14px; padding: 10px 12px; }
       .lab-head { break-after: avoid; page-break-after: avoid; margin-bottom: 6px; padding-bottom: 6px; }
@@ -1178,7 +1234,7 @@ def build_manual_html() -> str:
       <a class="sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
       <a class="sub" href="#sec-4-3">4.3 设备控制（下发与定义）</a>
       <a class="sub" href="#sec-4-4">4.4 日志 / 诊断 / 采样管理</a>
-      <a href="#sec-5">5. 手把手示例教学（8 讲 · 32 步全配图）</a>
+      <a href="#sec-5">5. 手把手示例教学（9 讲 · 36 步全配图）</a>
       <a class="sub" href="#lab-1">示例 1：年/月/日下钻、同期对比与月报归档</a>
       <a class="sub" href="#lab-2">示例 2：气象单字段补录与暴雪推演</a>
       <a class="sub" href="#lab-3">示例 3：潮流微趋势、改限与曲线对比</a>
@@ -1186,7 +1242,8 @@ def build_manual_html() -> str:
       <a class="sub" href="#lab-5">示例 5：告警折叠、确认、控调与审计</a>
       <a class="sub" href="#lab-6">示例 6：scdfe_d 改周期、核量测与控调</a>
       <a class="sub" href="#lab-7">示例 7：通信四遥、14天完整率与日志树</a>
-      <a class="sub" href="#lab-8">示例 8：Ctrl+K、14主题/三语与 AI 工作台</a>
+      <a class="sub" href="#lab-8">示例 8：Ctrl+K、14主题/三语与浅色结果页</a>
+      <a class="sub" href="#lab-9">示例 9：AI 工作台全流程（配置/排队/删查/停靠）</a>
       <a href="#sec-6">6. 界面怎么调顺手（侧栏/主题/快捷键）</a>
       <a href="#sec-7">7. 数据存在哪、为什么不补假数</a>
       <a href="#sec-8">8. 常用 HTTP 接口与 AI MCP 服务</a>
@@ -1212,7 +1269,7 @@ def build_manual_html() -> str:
           <div class="m-cover-main">
             <div class="m-cover-kicker">南极秦岭站综合能源微电网监控与运维平台</div>
             <h1>南极秦岭站综合能量管理系统（SCADA）<br/>软件使用说明书</h1>
-            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与 DeepSeek + Harness AI 运维助手弹窗、工程工作台 8 大模块逐项图解、8 个高频场景共 32 步全配图手把手实战教学（全书内嵌 53 张真机实景截图），以及标准 MCP 服务接入指南。</p>
+            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与 DeepSeek + Harness 多用户 AI 运维工作台、工程工作台 8 大模块逐项全图解、9 个高频场景共 36 步全配图手把手实战教学（全书内嵌 70 张真机实景截图，每项操作均有图可查），以及标准 MCP 服务接入指南。</p>
             <div class="m-meta-grid">
               <div class="m-meta-item"><span>值班监控门户（scada_portal）</span><strong>http://127.0.0.1:8981/</strong></div>
               <div class="m-meta-item"><span>工程配置工作台（scdfe_d）</span><strong>http://127.0.0.1:8980/</strong></div>
@@ -1237,7 +1294,7 @@ def build_manual_html() -> str:
 
       <!-- 第 2 页：纸质装订专用目录页 -->
       <section class="print-toc" aria-label="纸质打印目录">
-        <h2 class="print-toc-title">目 录<span>全书 11 章 · 53 张实景截图 · 8 讲 32 步教学</span></h2>
+        <h2 class="print-toc-title">目 录<span>全书 11 章 · 70 张实景截图 · 9 讲 36 步全配图教学</span></h2>
         <div class="print-toc-cols">
           <div>
             <a class="ptoc-item" href="#sec-1">1. 项目背景、设计目的与产品特点</a>
@@ -1266,7 +1323,7 @@ def build_manual_html() -> str:
             <a class="ptoc-item sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
             <a class="ptoc-item sub" href="#sec-4-3">4.3 设备控制（下发与定义）</a>
             <a class="ptoc-item sub" href="#sec-4-4">4.4 日志 / 诊断 / 采样管理</a>
-            <a class="ptoc-item" href="#sec-5">5. 手把手示例教学（8 讲 · 32 步全配图）</a>
+            <a class="ptoc-item" href="#sec-5">5. 手把手示例教学（9 讲 · 36 步全配图）</a>
             <a class="ptoc-item sub" href="#lab-1">示例 1：年/月/日下钻、同期对比与月报归档</a>
             <a class="ptoc-item sub" href="#lab-2">示例 2：气象单字段补录与暴雪推演</a>
             <a class="ptoc-item sub" href="#lab-3">示例 3：潮流微趋势、改限与曲线对比</a>
@@ -1274,7 +1331,8 @@ def build_manual_html() -> str:
             <a class="ptoc-item sub" href="#lab-5">示例 5：告警折叠、确认、控调与审计</a>
             <a class="ptoc-item sub" href="#lab-6">示例 6：scdfe_d 改周期、核量测与控调</a>
             <a class="ptoc-item sub" href="#lab-7">示例 7：通信四遥、完整率与日志树</a>
-            <a class="ptoc-item sub" href="#lab-8">示例 8：Ctrl+K、主题三语与 AI 工作台</a>
+            <a class="ptoc-item sub" href="#lab-8">示例 8：Ctrl+K、主题三语与浅色结果页</a>
+            <a class="ptoc-item sub" href="#lab-9">示例 9：AI 工作台全流程（配置/排队/删查/停靠）</a>
             <a class="ptoc-item" href="#sec-6">6. 界面怎么调顺手（侧栏/主题/快捷键）</a>
             <a class="ptoc-item" href="#sec-7">7. 数据存在哪、为什么不补假数</a>
             <a class="ptoc-item" href="#sec-8">8. 常用 HTTP 接口与 AI MCP 服务</a>
@@ -1469,6 +1527,7 @@ def build_manual_html() -> str:
         <li><strong>逐级下钻与合计行</strong>：按年点某月直接钻进按月，按月点某天直接钻进按日；下方明细表带固定表头和吸底合计行，空白时段灰显 <code>—</code>。</li>
       </ul>
       __SHOT_STAT_BAR__
+      __SHOT_STAT_YOY_MULTI__
       __SHOT_STAT_SANKEY__
 
       <h3 id="sec-3-7" class="page-break">3.7 专项分析（地址 <code>/analytics</code>）</h3>
@@ -1500,6 +1559,7 @@ def build_manual_html() -> str:
         <li><strong>历史曲线与对比</strong>：支持选日期、选 <code>1h / 6h / 12h / 24h</code>、自动双 Y 轴、鼠标拖框放大、勾「昨日同比」，还能点「+ 对比」把最多 8 台设备拉到同一张图里比。</li>
       </ul>
       __SHOT_DEVICES__
+      __SHOT_DEVICE_TREND__
 
       <h3 id="sec-3-10" class="page-break">3.10 告警中心（地址 <code>/alarms</code>，快捷键 <code>7</code>）</h3>
       <p>集中看和处理站里所有异常报警，避免漏掉重要故障：</p>
@@ -1509,6 +1569,7 @@ def build_manual_html() -> str:
         <li><strong>带备注确认 + 声音提醒</strong>：确认告警时填上值班员姓名和核查备注，直接存进库里重启不丢；顶栏可开新告警声音提示，也能导 CSV 交接班。</li>
       </ul>
       __SHOT_ALARMS__
+      __SHOT_ALARM_MAINT__
 
       <h3 id="sec-3-11">3.11 通信图与数据完整率（地址 <code>/comm</code>，快捷键 <code>8</code>）</h3>
       <p>查前置通信通不通、原始点号对不对、最近半个月有没有偷偷丢数据，看这三个页签就够了：</p>
@@ -1538,6 +1599,9 @@ def build_manual_html() -> str:
         <li><strong>DeepSeek 双模型 + 离网巡检兜底 + 50+ 人并发强隔离与工控审批门禁</strong>：支持 <code>DeepSeek-V3 / R1</code> 与 Ollama / vLLM 私有端点及纯离网巡检兜底；每个浏览器终端自动携带持久 <code>X-AI-Client-Id</code>，服务端基于 SQLite WAL 免锁并发读、线程局部 <code>allow_control</code> 隔离与 <code>128</code> 并发任务池，确保 50 人以上独立并发零锁库零串台；所有运维写与高危控调依然强制触发 Human-in-the-Loop 审批卡片，人工批准后才落盘并写入 <code>control_audit</code>。</li>
       </ul>
       __SHOT_AI_ASSISTANT__
+      __SHOT_AI_SETTINGS__
+      __SHOT_AI_HISTORY_CTX__
+      __SHOT_AI_DOCKED__
 
       <!-- 4. scdfe_d 工作台逐页说明 -->
       <h2 id="sec-4" class="page-break">4. 设备量测与控调工作台（scdfe_d · 8980）逐页说明</h2>
@@ -1553,6 +1617,7 @@ def build_manual_html() -> str:
         <li><strong>量测定义</strong>：工程实施配点表时用，可以直接浏览前置只读源库 <code>scdfe_c.db</code> 的 YC/YX 点，新增、修改或删除设备属性跟源 RTU/点号、系数、偏移的映射关系，保存后自动同步宽表结构。</li>
       </ul>
       __SHOT_D_MEAS__
+      __SHOT_D_MAPPINGS__
 
       <h3 id="sec-4-3" class="page-break">4.3 设备控制：指令下发（<code>/controls</code>）与指令定义（<code>/control-mappings</code>）</h3>
       <ul>
@@ -1560,17 +1625,21 @@ def build_manual_html() -> str:
         <li><strong>指令定义</strong>：维护设备控制属性对应的前置点号、动作枚举值和上下限范围。</li>
       </ul>
       __SHOT_D_CTRL__
+      __SHOT_D_CTRL_MAP__
 
-      <h3 id="sec-4-4">4.4 运行日志（<code>/logs</code>）、运行诊断（<code>/diagnostics</code>）与采样管理（<code>/point-trends</code>）</h3>
+      <h3 id="sec-4-4" class="page-break">4.4 运行日志（<code>/logs</code>）、运行诊断（<code>/diagnostics</code>）与采样管理（<code>/point-trends</code>）</h3>
       <ul>
         <li><strong>运行日志与记录</strong>：和门户一样用「年 → 月」目录树加文件名过滤查日志，还能切「采集批次」和「修改记录」核对每一次历史配置变更。</li>
         <li><strong>运行诊断</strong>：把单批采集拆成读源库、换算、写宽表几段看耗时，用来排查采集变慢到底卡在哪一段。</li>
         <li><strong>采样管理</strong>：按单个测点单独查实时采样曲线。</li>
       </ul>
+      __SHOT_D_LOGS__
+      __SHOT_D_DIAG__
+      __SHOT_D_TRENDS__
 
-      <!-- 5. 手把手示例教学（8 讲 · 32 步全配图） -->
-      <h2 id="sec-5" class="page-break">5. 手把手示例教学（8 个常见场景 · 共 32 步全配图）</h2>
-      <p>光看功能说明容易忘，这一章挑出值班员和工程师平时最常干的 <strong>8 件实事</strong>，拆成 <strong>32 个具体步骤</strong>，<strong>每一步都配上真机操作截图</strong>。新同事照着图点一遍，十几分钟就能独立上岗。</p>
+      <!-- 5. 手把手示例教学（9 讲 · 36 步全配图） -->
+      <h2 id="sec-5" class="page-break">5. 手把手示例教学（9 个常见场景 · 共 36 步全配图）</h2>
+      <p>光看功能说明容易忘，这一章挑出值班员和工程师平时最常干的 <strong>9 件实事</strong>，拆成 <strong>36 个具体步骤</strong>，<strong>每一步都配上真机操作截图</strong>。新同事照着图点一遍，十几分钟就能独立上岗。</p>
       __LABS_HTML__
 
       <!-- 6. 界面怎么调顺手 -->
@@ -1588,6 +1657,8 @@ def build_manual_html() -> str:
         </li>
         <li><strong>14 套主题 + 中/英/俄三语</strong>：点右上角地球图标，6 套浅色（极简明亮、极地冰蓝、护眼暖纸、冷灰工程、便当盒网格、编辑杂志）和 8 套暗色（精密暗黑、深海工业蓝、北欧极夜、碳黑琥珀、毛玻璃拟态、科幻电光青、科幻赛博紫、科幻矩阵绿）随便换，中/英/俄三语实时切换不刷新页面。</li>
       </ul>
+      __SHOT_UI_SIDEBAR__
+      __SHOT_UI_THEME__
       <table>
         <thead>
           <tr><th style="width:19%">快捷键</th><th style="width:31%">干嘛用</th><th style="width:19%">快捷键</th><th style="width:31%">干嘛用</th></tr>
@@ -1730,7 +1801,7 @@ py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada
           <tr><td>气温 / 气压 / 覆冰显示 <code>—</code></td><td>现场还没接对应传感器，程序按规矩留空不编数。</td><td>真需要评估采暖或覆冰时，点顶栏气象胶囊单独补填那一项就行，不想补就让它保持 <code>—</code>。</td></tr>
           <tr><td>统计报表里某几个小时或某几天是空的</td><td>那段时间没开采集，或者刚升级完后台还在补算历史小时表。</td><td>稍等几秒刷新一下，再去「通信图 → 数据完整率」看看那几天到底采了多少分钟。</td></tr>
           <tr><td>更新代码后网页样子没变</td><td>浏览器还缓存着旧版 JS/CSS 文件。</td><td>按 <code>Ctrl + F5</code> 强刷缓存，并确认 <code>8980</code> 和 <code>8981</code> 两个后台进程都重启过了。</td></tr>
-          <tr><td>改完功能想重新生成说明书和截图</td><td>界面更新后需要同步刷新这 53 张截图与离线文档。</td><td>确保双端开着，依次跑 <code>node tools/capture_manual_shots.mjs</code> 和 <code>py -3.11 -B tools/build_manual.py</code>，<code>docs/</code> 里的 HTML 和 PDF 就会自动更新。</td></tr>
+          <tr><td>改完功能想重新生成说明书和截图</td><td>界面更新后需要同步刷新全套操作截图与离线文档。</td><td>确保双端开着，依次跑 <code>node tools/capture_manual_shots.mjs</code> 和 <code>py -3.11 -B tools/build_manual.py</code>，<code>docs/</code> 里的 HTML 和 PDF 就会自动更新。</td></tr>
         </tbody>
       </table>
 
@@ -1747,7 +1818,7 @@ py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada
         <li><strong>把“值班盯盘”和“工程维护”彻底理清</strong>：<code>8981</code> 监控门户覆盖了首页大屏、极地气象推演、运行态势、全景流向、离线 3D 站区、按日/月/年统计与桑基图、专项分析（散点/氢储工艺/小多图）、一次潮流图、设备图、告警中心、通信完整率与年-月日志树共 12 个页面；<code>8980</code> 工作台把采集节拍、点表映射、批量调参、指令下发和诊断全部网页化。</li>
         <li><strong>把高阶运维分析、自动归档、MCP 与站内多用户 AI 工作台一并落地</strong>：全面支持全量 6 项环境传感器自动识别；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风机分段三次理论基准与单机性能比 <code>PR</code> 劣化预警；新增纯 Python 3.11 标准库 <code>scada_mcp</code> 服务（Stdio / Streamable HTTP 8982，29 Tools + 7+2 Resources + 5 Prompts），并在门户顶栏内置基于 <strong>DeepSeek（V3/R1）+ Agent Harness</strong> 的全功能 AI 运维工作台（支持窗口自由缩放与停靠调宽、14 套主画面主题 100% 跟随、左侧历史指令筛选/右键/二次确认删除、独立结果直览页与分屏模式、等候序列排队/排序/实时插队/安全中止，以及基于 <code>X-AI-Client-Id</code> + SQLite WAL 免锁并发读的 ≥50 人独立并发隔离与 Human-in-the-Loop 工控审批门禁）。</li>
         <li><strong>把性能和体验卡点一个个抠掉了</strong>：依赖基线正式固化为 Python 3.11（<code>pyproject.toml</code> / <code>.python-version</code>），首页首屏不加载 3D 库，HTTP 开启长连接且静态大图免重复压缩，历史库做了 WAL 防阻塞、分批清理和永久小时汇总表，AI 会话独立存储于轻量 WAL 库 <code>scada_ai_assistant.db</code> 零写锁争抢；前端修复了徽标语义色、视图裁切、表头透字、弹窗快捷键穿透与控调竞态，并把国际化增量翻译和 14 套亮/暗主题调顺。</li>
-        <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 53 张真机截图、8 讲 32 步手把手教学的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
+        <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 70 张真机实景截图、9 讲 36 步手把手教学（每项操作均有图可查）的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
       </ul>
 
       <h3 id="sec-11-2">11.2 现场使用时需要注意的边界</h3>
@@ -1764,7 +1835,7 @@ py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada
       </ul>
 
       <footer class="m-footer">
-        <span>南极秦岭站综合能量管理系统（SCADA）软件说明书 · 全功能图解与 32 步实战教学版（A4）</span>
+        <span>南极秦岭站综合能量管理系统（SCADA）软件说明书 · 全功能图解与 36 步全配图实战版（A4）</span>
         <span>文档产物：docs/scada_software_manual.html · docs/scada_software_manual.pdf</span>
       </footer>
     </article>
@@ -1782,20 +1853,33 @@ py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada
         "__SHOT_ENERGYFLOW__": shots["energyflow"],
         "__SHOT_SCENE3D__": shots["scene3d"],
         "__SHOT_STAT_BAR__": shots["stat_bar"],
+        "__SHOT_STAT_YOY_MULTI__": shots["stat_yoy_multi"],
         "__SHOT_STAT_SANKEY__": shots["stat_sankey"],
         "__SHOT_AN_GEN__": shots["an_gen"],
         "__SHOT_AN_STORAGE__": shots["an_storage"],
         "__SHOT_AN_MULTI__": shots["an_multi"],
         "__SHOT_POWERFLOW__": shots["powerflow"],
         "__SHOT_DEVICES__": shots["devices"],
+        "__SHOT_DEVICE_TREND__": shots["device_trend"],
         "__SHOT_ALARMS__": shots["alarms"],
+        "__SHOT_ALARM_MAINT__": shots["alarm_maint"],
         "__SHOT_COMM_OV__": shots["comm_ov"],
         "__SHOT_COMM_CP__": shots["comm_cp"],
         "__SHOT_LOGS__": shots["logs"],
         "__SHOT_AI_ASSISTANT__": shots["ai_assistant"],
+        "__SHOT_AI_SETTINGS__": shots["ai_settings"],
+        "__SHOT_AI_HISTORY_CTX__": shots["ai_history_ctx"],
+        "__SHOT_AI_DOCKED__": shots["ai_docked"],
         "__SHOT_D_OV__": shots["d_ov"],
         "__SHOT_D_MEAS__": shots["d_meas"],
+        "__SHOT_D_MAPPINGS__": shots["d_mappings"],
         "__SHOT_D_CTRL__": shots["d_ctrl"],
+        "__SHOT_D_CTRL_MAP__": shots["d_ctrl_map"],
+        "__SHOT_D_LOGS__": shots["d_logs"],
+        "__SHOT_D_DIAG__": shots["d_diag"],
+        "__SHOT_D_TRENDS__": shots["d_trends"],
+        "__SHOT_UI_SIDEBAR__": shots["ui_sidebar"],
+        "__SHOT_UI_THEME__": shots["ui_theme"],
     }
     for k, v in mapping.items():
         html = html.replace(k, v)
