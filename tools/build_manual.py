@@ -504,15 +504,43 @@ def build_manual_html() -> str:
     }
     .m-toc a {
       display: block;
-      padding: 3.5px 8px;
-      border-radius: 6px;
-      font-size: 12px;
-      line-height: 1.45;
-      color: var(--ink-2);
+      margin-top: 6px;
+      padding: 4px 8px 4px 9px;
+      border-left: 2.5px solid var(--accent);
+      border-radius: 0 6px 6px 0;
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.42;
+      color: var(--ink);
       text-decoration: none;
+      background: rgba(2, 132, 199, 0.04);
     }
+    .m-toc a:first-of-type { margin-top: 2px; }
     .m-toc a:hover { background: var(--accent-soft); color: var(--accent); }
-    .m-toc a.sub { padding-left: 16px; font-size: 11.4px; color: var(--ink-3); }
+    .m-toc a.sub {
+      margin-top: 1px;
+      padding: 2.5px 8px 2.5px 18px;
+      border-left: 0;
+      border-radius: 5px;
+      background: transparent;
+      font-size: 11.8px;
+      font-weight: 500;
+      line-height: 1.42;
+      color: var(--ink-2);
+    }
+    .m-toc a.sub:hover { background: var(--accent-soft); color: var(--accent); }
+    .m-toc a.sub2 {
+      margin-top: 0;
+      padding: 2px 8px 2px 30px;
+      border-left: 0;
+      border-radius: 5px;
+      background: transparent;
+      font-size: 10.6px;
+      font-weight: 400;
+      line-height: 1.38;
+      color: var(--ink-3);
+    }
+    .m-toc a.sub2:hover { background: var(--accent-soft); color: var(--accent); }
 
     /* 正文 A4 纸张容器（210mm 宽，预留左 20mm 装订边） */
     .m-doc {
@@ -653,18 +681,39 @@ def build_manual_html() -> str:
       display: flex;
       align-items: baseline;
       gap: 6px;
-      padding: 3.5px 0;
-      border-bottom: 1px dotted #cbd5e1;
+      margin-top: 6px;
+      padding: 3.5px 6px 3.5px 7px;
+      border-left: 3px solid var(--accent);
+      border-bottom: 1px solid #cbd5e1;
+      background: #f8fafc;
       text-decoration: none;
-      color: var(--ink);
-      font-size: 12.2px;
-      font-weight: 600;
+      color: #0b192f;
+      font-size: 13.6px;
+      font-weight: 700;
+      line-height: 1.38;
     }
+    .print-toc-cols > div > .ptoc-item:first-child { margin-top: 0; }
     .ptoc-item.sub {
-      padding-left: 14px;
+      margin-top: 0;
+      padding: 2.8px 4px 2.8px 18px;
+      border-left: 0;
+      border-bottom: 1px dotted #cbd5e1;
+      background: transparent;
       font-size: 11.4px;
       font-weight: 400;
+      line-height: 1.38;
       color: var(--ink-2);
+    }
+    .ptoc-item.sub2 {
+      margin-top: 0;
+      padding: 2px 4px 2px 30px;
+      border-left: 0;
+      border-bottom: 1px dotted #e2e8f0;
+      background: transparent;
+      font-size: 10.2px;
+      font-weight: 400;
+      line-height: 1.34;
+      color: var(--ink-3);
     }
     .ptoc-item:hover { color: var(--accent); }
 
@@ -1015,9 +1064,33 @@ def build_manual_html() -> str:
         padding: 14mm 12mm 12mm;
       }
       .m-cover, .shot-fig, th, tbody tr:nth-child(even) td, .callout, .feat-card,
-      .lab-card, .lab-tag, .lab-expect, .step-item, .step-num, .arch-figure, pre {
+      .lab-card, .lab-tag, .lab-expect, .step-item, .step-num, .arch-figure, pre, .ptoc-item {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+      }
+      .print-toc { padding: 2px 0 6px; }
+      .print-toc-title { margin-bottom: 8px; padding-bottom: 5px; font-size: 15pt; }
+      .print-toc-cols { gap: 2px 14px; }
+      .ptoc-item {
+        margin-top: 4px;
+        padding: 2.5px 5px 2.5px 6px;
+        font-size: 10.2pt;
+        font-weight: 700;
+        line-height: 1.32;
+      }
+      .ptoc-item.sub {
+        margin-top: 0;
+        padding: 2px 3px 2px 15px;
+        font-size: 8.4pt;
+        font-weight: 400;
+        line-height: 1.3;
+      }
+      .ptoc-item.sub2 {
+        margin-top: 0;
+        padding: 1.5px 3px 1.5px 26px;
+        font-size: 7.6pt;
+        font-weight: 400;
+        line-height: 1.28;
       }
       h2 {
         margin: 14px 0 8px;
@@ -1099,7 +1172,7 @@ def build_manual_html() -> str:
       <a class="sub" href="#sec-3-10">3.10 告警中心</a>
       <a class="sub" href="#sec-3-11">3.11 通信图与数据完整率</a>
       <a class="sub" href="#sec-3-12">3.12 运行日志</a>
-      <a class="sub" href="#sec-3-13">3.13 AI 运维助手弹窗（DeepSeek + Harness）</a>
+      <a class="sub" href="#sec-3-13">3.13 AI 运维助手工作台（DeepSeek + Harness）</a>
       <a href="#sec-4">4. 设备量测工作台（8980）逐页说明</a>
       <a class="sub" href="#sec-4-1">4.1 设备采集总览</a>
       <a class="sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
@@ -1113,14 +1186,19 @@ def build_manual_html() -> str:
       <a class="sub" href="#lab-5">示例 5：告警折叠、确认、控调与审计</a>
       <a class="sub" href="#lab-6">示例 6：scdfe_d 改周期、核量测与控调</a>
       <a class="sub" href="#lab-7">示例 7：通信四遥、14天完整率与日志树</a>
-      <a class="sub" href="#lab-8">示例 8：Ctrl+K、14主题/三语与下载手册</a>
+      <a class="sub" href="#lab-8">示例 8：Ctrl+K、14主题/三语与 AI 工作台</a>
       <a href="#sec-6">6. 界面怎么调顺手（侧栏/主题/快捷键）</a>
       <a href="#sec-7">7. 数据存在哪、为什么不补假数</a>
       <a href="#sec-8">8. 常用 HTTP 接口与 AI MCP 服务</a>
+      <a class="sub" href="#sec-8-1">8.1 综合监控门户（scada_portal · 8981）</a>
+      <a class="sub" href="#sec-8-2">8.2 设备量测工作台（scdfe_d · 8980）</a>
       <a class="sub" href="#sec-8-3">8.3 AI 接入：MCP 服务（Stdio / 8982）</a>
       <a href="#sec-9">9. 怎么安装启动、文件放哪</a>
       <a href="#sec-10">10. 出了常见毛病怎么查</a>
       <a href="#sec-11">11. 项目总结</a>
+      <a class="sub" href="#sec-11-1">11.1 目前已经扎扎实实做完的事</a>
+      <a class="sub" href="#sec-11-2">11.2 现场使用时需要注意的边界</a>
+      <a class="sub" href="#sec-11-3">11.3 后续可以继续打磨的方向</a>
     </nav>
 
     <article class="m-doc">
@@ -1180,7 +1258,7 @@ def build_manual_html() -> str:
             <a class="ptoc-item sub" href="#sec-3-10">3.10 告警中心</a>
             <a class="ptoc-item sub" href="#sec-3-11">3.11 通信图与数据完整率</a>
             <a class="ptoc-item sub" href="#sec-3-12">3.12 运行日志</a>
-            <a class="ptoc-item sub" href="#sec-3-13">3.13 AI 运维助手弹窗（DeepSeek）</a>
+            <a class="ptoc-item sub" href="#sec-3-13">3.13 AI 运维助手工作台（DeepSeek）</a>
           </div>
           <div>
             <a class="ptoc-item" href="#sec-4">4. 设备量测工作台（8980）逐页说明</a>
@@ -1196,14 +1274,19 @@ def build_manual_html() -> str:
             <a class="ptoc-item sub" href="#lab-5">示例 5：告警折叠、确认、控调与审计</a>
             <a class="ptoc-item sub" href="#lab-6">示例 6：scdfe_d 改周期、核量测与控调</a>
             <a class="ptoc-item sub" href="#lab-7">示例 7：通信四遥、完整率与日志树</a>
-            <a class="ptoc-item sub" href="#lab-8">示例 8：Ctrl+K、主题三语与下载手册</a>
+            <a class="ptoc-item sub" href="#lab-8">示例 8：Ctrl+K、主题三语与 AI 工作台</a>
             <a class="ptoc-item" href="#sec-6">6. 界面怎么调顺手（侧栏/主题/快捷键）</a>
             <a class="ptoc-item" href="#sec-7">7. 数据存在哪、为什么不补假数</a>
             <a class="ptoc-item" href="#sec-8">8. 常用 HTTP 接口与 AI MCP 服务</a>
+            <a class="ptoc-item sub" href="#sec-8-1">8.1 综合监控门户（8981）</a>
+            <a class="ptoc-item sub" href="#sec-8-2">8.2 设备量测工作台（8980）</a>
             <a class="ptoc-item sub" href="#sec-8-3">8.3 AI 接入：MCP 服务（Stdio / 8982）</a>
             <a class="ptoc-item" href="#sec-9">9. 怎么安装启动、文件放哪</a>
             <a class="ptoc-item" href="#sec-10">10. 出了常见毛病怎么查</a>
             <a class="ptoc-item" href="#sec-11">11. 项目总结</a>
+            <a class="ptoc-item sub" href="#sec-11-1">11.1 已完成功能与架构落地</a>
+            <a class="ptoc-item sub" href="#sec-11-2">11.2 现场使用边界与安全规范</a>
+            <a class="ptoc-item sub" href="#sec-11-3">11.3 后续演进方向</a>
           </div>
         </div>
       </section>
@@ -1540,7 +1623,7 @@ def build_manual_html() -> str:
       <!-- 8. 常用 HTTP 接口与 AI MCP 服务 -->
       <h2 id="sec-8" class="page-break">8. 常用 HTTP 接口与 AI MCP 服务</h2>
       <p>如果站里其它程序想读这里的聚合数据，或者想让 AI 助手直接协助查工况、排故障、出交接班报告，既可以直接调下面的标准 JSON/CSV HTTP 接口，也可以直接接入内置的标准 MCP（Model Context Protocol）服务：</p>
-      <h3>8.1 综合监控门户（scada_portal · 8981）</h3>
+      <h3 id="sec-8-1">8.1 综合监控门户（scada_portal · 8981）</h3>
       <table>
         <thead>
           <tr><th style="width:12%">方法</th><th style="width:36%">接口路径</th><th style="width:52%">用途与常用参数</th></tr>
@@ -1569,7 +1652,7 @@ def build_manual_html() -> str:
         </tbody>
       </table>
 
-      <h3>8.2 设备量测工作台（scdfe_d · 8980）</h3>
+      <h3 id="sec-8-2">8.2 设备量测工作台（scdfe_d · 8980）</h3>
       <p>常用接口：<code>GET /api/health</code>、<code>GET /api/overview</code>、<code>GET /api/device-catalog</code>、<code>GET /api/device-measurements</code>、<code>PUT /api/device-parameters</code>、<code>GET/POST/PUT/DELETE /api/measurements</code>、<code>POST /api/collector/start|stop|once</code>、<code>PUT /api/collector/interval</code>、<code>GET/POST /api/controls</code>、<code>GET /api/logs</code>。</p>
 
       <h3 id="sec-8-3" class="page-break">8.3 AI 接入：MCP 服务（scada_mcp · Stdio / 8982）</h3>
@@ -1659,7 +1742,7 @@ py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada
       <h2 id="sec-11" class="page-break">11. 项目总结</h2>
       <p>回头看整个南极秦岭站综合能量管理系统（SCADA）从搭底座到今天能顺畅跑在浏览器里，我们一直咬死一条底线：<strong>所有画面、曲线、报表和 3D 模型必须老老实实挂在真实数据库和真实接线图上，值班员用着顺手，工程师排障有据可查，断了外网也照样稳稳干活。</strong></p>
 
-      <h3>11.1 目前已经扎扎实实做完的事</h3>
+      <h3 id="sec-11-1">11.1 目前已经扎扎实实做完的事</h3>
       <ul>
         <li><strong>把“值班盯盘”和“工程维护”彻底理清</strong>：<code>8981</code> 监控门户覆盖了首页大屏、极地气象推演、运行态势、全景流向、离线 3D 站区、按日/月/年统计与桑基图、专项分析（散点/氢储工艺/小多图）、一次潮流图、设备图、告警中心、通信完整率与年-月日志树共 12 个页面；<code>8980</code> 工作台把采集节拍、点表映射、批量调参、指令下发和诊断全部网页化。</li>
         <li><strong>把高阶运维分析、自动归档、MCP 与站内多用户 AI 工作台一并落地</strong>：全面支持全量 6 项环境传感器自动识别；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风机分段三次理论基准与单机性能比 <code>PR</code> 劣化预警；新增纯 Python 3.11 标准库 <code>scada_mcp</code> 服务（Stdio / Streamable HTTP 8982，29 Tools + 7+2 Resources + 5 Prompts），并在门户顶栏内置基于 <strong>DeepSeek（V3/R1）+ Agent Harness</strong> 的全功能 AI 运维工作台（支持窗口自由缩放与停靠调宽、14 套主画面主题 100% 跟随、左侧历史指令筛选/右键/二次确认删除、独立结果直览页与分屏模式、等候序列排队/排序/实时插队/安全中止，以及基于 <code>X-AI-Client-Id</code> + SQLite WAL 免锁并发读的 ≥50 人独立并发隔离与 Human-in-the-Loop 工控审批门禁）。</li>
@@ -1667,14 +1750,14 @@ py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada
         <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 53 张真机截图、8 讲 32 步手把手教学的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
       </ul>
 
-      <h3>11.2 现场使用时需要注意的边界</h3>
+      <h3 id="sec-11-2">11.2 现场使用时需要注意的边界</h3>
       <ul>
         <li><strong>本软件负责监视、记录、分析与经确认后的控调下发，不替代底层继电保护与微网控制器（EMS）的毫秒级闭环保护</strong>；遇到设备硬故障或保护动作，仍以一次保护装置和现场规程为准。</li>
         <li><strong>数据质量完全依赖前置采集链路</strong>：如果 <code>scdfe_c.db</code> 长时间未刷新或现场传感器离线，系统会如实标红质量异常或显示 <code>—</code>，需要结合「通信图」和前置规约程序一起排查。</li>
         <li><strong>离线浏览器、AI MCP 与控调权限</strong>：建议值班机统一安装新版 Chrome 或 Edge；平时值班保持门户「只读监盘」锁定态，AI 接入 MCP 时默认保持高危控调闭锁（仅预检不落盘），确需下发控调后再临时解锁并复核 <code>control_audit</code> 审计记录。</li>
       </ul>
 
-      <h3>11.3 后续可以继续打磨的方向</h3>
+      <h3 id="sec-11-3">11.3 后续可以继续打磨的方向</h3>
       <ul>
         <li>随着站里陆续补装更多室外气温、大气气压和叶片覆冰传感器，只需在 <code>scdfe_d</code> 里配好点表映射，系统即可零改代码自动亮出「全量自动实测」。</li>
         <li>后续可结合站内调度规程，继续扩展多用户角色分级权限、站间多微网汇总看板以及基于长周期历史数据的短期风光发电预测与柴发经济启停建议。</li>
