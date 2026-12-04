@@ -201,6 +201,26 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                         auto=False,
                     ),
                 )
+            if path == "/api/ai/test":
+                body = self._read_json_body()
+                return self._json(200, self.service.ai_harness.test_connection(body))
+            if path == "/api/ai/sessions":
+                body = self._read_json_body()
+                return self._json(200, self.service.ai_harness.create_session(str(body.get("title") or "新运维会话")))
+            if path == "/api/ai/approve":
+                body = self._read_json_body()
+                return self._json(
+                    200,
+                    self.service.ai_harness.resolve_approval(
+                        approval_id=str(body.get("approval_id") or ""),
+                        decision=str(body.get("decision") or ""),
+                        operator=str(body.get("operator") or "值班员"),
+                        control_unlocked=bool(body.get("control_unlocked")),
+                    ),
+                )
+            if path == "/api/ai/chat/stream":
+                body = self._read_json_body()
+                return self._serve_ai_chat_stream(body)
             if len(parts) == 5 and parts[:2] == ["api", "devices"] and parts[4] == "control":
                 body = self._read_json_body()
                 ctrl = body.get("control")
@@ -218,6 +238,8 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
             LOG.debug("Client disconnected during POST %s", path)
             return
+        except PermissionError as exc:
+            return self._json(403, {"error": str(exc)})
         except FileNotFoundError as exc:
             return self._json(404, {"error": str(exc)})
         except OverflowError as exc:
@@ -237,12 +259,48 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         try:
             if len(parts) == 3 and parts[:2] == ["api", "maintenance"] and parts[2]:
                 return self._json(200, self.service.clear_maintenance(parts[2]))
+            if len(parts) == 4 and parts[:3] == ["api", "ai", "sessions"] and parts[3]:
+                return self._json(200, self.service.ai_harness.delete_session(parts[3]))
             return self._method_not_allowed()
         except ValueError as exc:
             return self._json(400, {"error": str(exc)})
         except Exception:
             LOG.exception("Portal DELETE error on %s", parsed.path)
             return self._json(500, {"error": "服务器内部错误，请查看运行日志"})
+
+    def _serve_ai_chat_stream(self, body: dict):
+        """以 SSE 流式返回 DeepSeek + Agent Harness 思考链、工具调用轨迹与回复正文。"""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache, no-store")
+        self.send_header("Connection", "close")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            for event_name, payload in self.service.ai_harness.stream_chat(
+                message=str(body.get("message") or ""),
+                session_id=body.get("session_id"),
+                ui_context=body.get("ui_context") if isinstance(body.get("ui_context"), dict) else None,
+                model_override=body.get("model"),
+            ):
+                data_str = json.dumps(browser_safe(payload), ensure_ascii=False, separators=(",", ":"))
+                chunk = f"event: {event_name}\ndata: {data_str}\n\n".encode("utf-8")
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError):
+            pass
+        except Exception as exc:
+            LOG.exception("AI SSE stream error")
+            try:
+                err_chunk = (
+                    f"event: error\ndata: {json.dumps({'message': str(exc)}, ensure_ascii=False)}\n\n"
+                ).encode("utf-8")
+                self.wfile.write(err_chunk)
+                self.wfile.flush()
+            except Exception:
+                pass
 
     def _serve_sse(self):
         """建立轻量 SSE 实时事件流，客户端断开或服务关闭时自动回收。"""
@@ -515,6 +573,14 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 ))
             if path == "/api/weather":
                 return self._json(200, self.service.get_weather_state())
+            if path == "/api/ai/config":
+                return self._json(200, self.service.ai_harness.get_public_config())
+            if path == "/api/ai/sessions":
+                limit_val = _parse_int(query.get("limit"), "limit", default=30, min_val=1, max_val=100)
+                return self._json(200, self.service.ai_harness.list_sessions(limit=limit_val))
+            if len(parts) == 5 and parts[:3] == ["api", "ai", "sessions"] and parts[4] == "messages":
+                limit_val = _parse_int(query.get("limit"), "limit", default=80, min_val=1, max_val=200)
+                return self._json(200, self.service.ai_harness.get_session_messages(parts[3], limit=limit_val))
             if path == "/api/logs/read":
                 limit_val = _parse_int(query.get("limit"), "limit", default=300, min_val=10, max_val=1000)
                 return self._json(200, self.service.read_logs(
@@ -549,6 +615,9 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             if path == "/api/weather":
                 body = self._read_json_body()
                 return self._json(200, self.service.update_weather_profile(body))
+            if path == "/api/ai/config":
+                body = self._read_json_body()
+                return self._json(200, self.service.ai_harness.update_config(body))
             if not (len(parts) == 5 and parts[:2] == ["api", "devices"] and parts[4] == "limits"):
                 return self._json(404, {"error": "接口路径不存在"})
             length = _parse_int(self.headers.get("Content-Length"), "Content-Length", default=0, min_val=0)

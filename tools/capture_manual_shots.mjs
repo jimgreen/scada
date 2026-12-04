@@ -527,6 +527,48 @@ const SHOTS = [
     waitExpr: `document.querySelector('#portal-manual-pop') && !document.querySelector('#portal-manual-pop').hidden`,
     afterWait: 400,
   },
+  // 3.13 AI 运维助手弹窗（居中全站巡检 + 工具调用轨迹展开）
+  {
+    file: "21_ai_assistant.jpg",
+    url: "http://127.0.0.1:8981/",
+    wait: 2200,
+    quality: 82,
+    afterJs: `
+      (async () => {
+        document.querySelector('#portal-ai-btn')?.click();
+        await new Promise(r => setTimeout(r, 900));
+        const modal = document.querySelector('#ai-assistant-modal');
+        if (modal?.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
+        document.querySelector('#ai-new-session-btn')?.click();
+        await new Promise(r => setTimeout(r, 900));
+        document.querySelector('#ai-quick-bar [data-quick-id="patrol"]')?.click();
+      })();
+    `,
+    waitExpr: `(document.querySelector('#ai-live-status')?.textContent || '').includes('次工具调用') && document.querySelectorAll('#ai-msg-list .ai-md-table tbody tr').length >= 4`,
+    afterWait: 300,
+    postJs: `document.querySelector('#ai-msg-list .ai-trace-box')?.setAttribute('open', 'open');`,
+    postWait: 250,
+  },
+  // 示例 8 第 4 步：AI 助手右侧停靠副驾模式 + 左侧实时大屏联动 + 风机劣化诊断
+  {
+    file: "lab8_s4_ai_copilot.jpg",
+    url: "http://127.0.0.1:8981/dispatch",
+    wait: 2000,
+    quality: 80,
+    afterJs: `
+      (async () => {
+        document.querySelector('#portal-ai-btn')?.click();
+        await new Promise(r => setTimeout(r, 500));
+        const modal = document.querySelector('#ai-assistant-modal');
+        if (modal && !modal.classList.contains('is-docked')) document.querySelector('#ai-dock-btn')?.click();
+        document.querySelector('#ai-new-session-btn')?.click();
+        await new Promise(r => setTimeout(r, 450));
+        document.querySelector('#ai-quick-bar [data-quick-id="wind"]')?.click();
+      })();
+    `,
+    waitExpr: `(document.querySelector('#ai-live-status')?.textContent || '').includes('次工具调用') && document.querySelectorAll('#ai-msg-list .ai-md-table tbody tr').length >= 10`,
+    afterWait: 350,
+  },
 ];
 
 try {

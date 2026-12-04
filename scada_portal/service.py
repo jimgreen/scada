@@ -463,6 +463,8 @@ class PortalService:
         self._maint_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
         self._history_stats_cache: tuple[float, dict[str, Any]] | None = None
         self._history_energy_cache: tuple[float, dict[str, Any]] | None = None
+        self._ai_harness: Any = None
+        self._ai_lock = threading.Lock()
 
         if not (skip_history_init and self.history_db.is_file()):
             self._init_history_db()
@@ -706,12 +708,28 @@ class PortalService:
             )
             self._backfill_thread.start()
 
+    @property
+    def ai_harness(self):
+        """懒加载 DeepSeek + Agent Harness 控制器。"""
+        with self._ai_lock:
+            if self._ai_harness is None:
+                from scada_portal.ai_harness import ScadaAiHarness
+                self._ai_harness = ScadaAiHarness(self)
+            return self._ai_harness
+
     def close(self) -> None:
         self._stop_event.set()
         if self._sampler_thread is not None and self._sampler_thread.is_alive():
             self._sampler_thread.join(timeout=3.0)
         if self._backfill_thread is not None and self._backfill_thread.is_alive():
             self._backfill_thread.join(timeout=3.0)
+        with self._ai_lock:
+            if self._ai_harness is not None:
+                try:
+                    self._ai_harness.close()
+                except Exception:
+                    pass
+                self._ai_harness = None
         self._ro_pool.close_all()
 
     def _sampler_loop(self) -> None:

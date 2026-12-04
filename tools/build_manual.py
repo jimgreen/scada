@@ -1,6 +1,6 @@
 """南极秦岭站综合能量管理系统（SCADA）软件说明书构建工具。
 
-将 docs/manual_shots/*.jpg（20 张全功能实景图 + 31 张示例教学逐步骤实景图，共 51 张）
+将 docs/manual_shots/*.jpg（21 张全功能实景图 + 32 张示例教学逐步骤实景图，共 53 张）
 以 Base64 Data URI 离线内嵌，生成两份完全自包含的正式文档至 docs/ 目录：
 1. docs/scada_software_manual.html  —— 独立离线 HTML（支持在线阅读、侧栏目录与直接下载）
 2. docs/scada_software_manual.pdf   —— 基于本机 Chrome/Edge 无头打印生成的 A4 矢量 PDF
@@ -83,7 +83,7 @@ def render_lab_section(
 
 
 def build_labs_html() -> str:
-    """构建第 5 章全部 8 个实战示例教学（共 31 步，每步均配独立真实操作截图）。"""
+    """构建第 5 章全部 8 个实战示例教学（共 32 步，每步均配独立真实操作截图）。"""
     labs = [
         render_lab_section(
             lab_id="lab-1",
@@ -318,9 +318,9 @@ def build_labs_html() -> str:
         ),
         render_lab_section(
             lab_id="lab-8",
-            title="示例 8：用 Ctrl+K 秒搜、切 14 套主题与三语、折叠侧边栏并下载说明书",
-            tag="提效定制 · 3 步",
-            intro="平时盯屏屏幕小、光线亮或暗、或者外籍科考队员要看英文/俄文界面，用下面 3 个顺手功能几秒钟就能调舒服。",
+            title="示例 8：用 Ctrl+K 秒搜、切 14 套主题与三语、折叠侧栏下载手册，并用 AI 副驾做巡检诊断",
+            tag="提效与 AI · 4 步",
+            intro="平时盯屏屏幕小、光线亮或暗、外籍队员要看英文/俄文界面，或者想直接让 AI 副驾帮着做全站巡检与风机劣化诊断，用下面 4 步顺手就能用起来。",
             steps=[
                 (
                     "按 Ctrl+K 呼出命令面板，打两个字直达页面、设备或说明书",
@@ -340,19 +340,25 @@ def build_labs_html() -> str:
                     "lab8_s3_rail_manual.jpg",
                     "图 5-31（第 3 步）侧边栏折叠为 58px 图标轨，并展开顶栏「软件说明书」下载菜单",
                 ),
+                (
+                    "按 Ctrl+J 打开 AI 运维助手，切右侧停靠副驾并一键跑风机劣化诊断",
+                    "点击顶栏右上角 <strong>「AI 助手」</strong>（或按 <code>Ctrl + J</code>）呼出弹窗；点右上角停靠图标切成右侧副驾条（不遮挡左侧监控大屏），点上方快捷按钮 <strong>「风机劣化」</strong>，Harness 立即自动调用真实接口输出 11 台风机 <code>PR%</code> 与劣化状态表，并附带「打开专项分析 ↗」「定位 交流风电-1 ↗」一键联动按钮；在设置抽屉填入 DeepSeek API Key 后还可解锁 <code>DeepSeek-V3 / R1</code> 自由对话与人工审批控调。",
+                    "lab8_s4_ai_copilot.jpg",
+                    "图 5-32（第 4 步）AI 助手右侧停靠副驾态：边看运行态势大屏边跑风机劣化诊断与一键跳转",
+                ),
             ],
-            expect="侧栏模式、主题配色和语言会自动记住，下次打开浏览器沿用；离线 HTML 和 PDF 说明书随时可点开或下载分享。",
+            expect="侧栏模式、主题、语言与 AI 助手停靠偏好自动记住；AI 助手在离网与 DeepSeek 模式下都能查真实数据库并联动界面跳转，所有高危写操作必经人工审批。",
         ),
     ]
     return "\n".join(labs)
 
 
 def build_manual_html() -> str:
-    """构建 11 章平实通俗、含 51 张真实高清截图的离线 HTML 软件说明书。"""
+    """构建 11 章平实通俗、含 53 张真实高清截图的离线 HTML 软件说明书。"""
     build_date = datetime.now().strftime("%Y-%m-%d")
 
     shots = {
-        "home": shot_figure("01_home.jpg", "图 3-1 系统首页：南极秦岭站全息底图、顶部 5 项累计指标、中央绿电占比环与左右 7 路实时功率"),
+        "home": shot_figure("01_home.jpg", "图 3-1 系统首页：南极秦岭站全息底图、顶部 5 项累计指标、中央绿电占比环、左右 7 路实时功率与顶栏 AI 助手入口"),
         "cockpit": shot_figure("02_cockpit.jpg", "图 3-2 极地管控：极地保供指标、风光发电汇总、储能调度与 6h/24h 源荷趋势"),
         "weather": shot_figure("03_weather_dialog.jpg", "图 3-3 南极气象与环境工况弹窗：区分现场实测与未接入项，支持单字段补录与 5 套极端工况推演"),
         "dispatch": shot_figure("04_dispatch.jpg", "图 3-4 运行态势：电气安全裕度、主设备矩阵、实时源荷平衡、趋势曲线与告警/通信快报"),
@@ -369,6 +375,7 @@ def build_manual_html() -> str:
         "comm_ov": shot_figure("15_comm_overview.jpg", "图 3-15 通信图（RTU 与通道）：主站链路健康卡片、RTU 连接心跳与通道收发错帧监视"),
         "comm_cp": shot_figure("16_comm_completeness.jpg", "图 3-16 通信图（数据完整率）：近 14 天核心设备组每日采样分钟占比热力矩阵"),
         "logs": shot_figure("17_logs.jpg", "图 3-17 运行日志：左侧年-月两级可折叠目录树与文件名过滤，右侧多条件筛选与导出"),
+        "ai_assistant": shot_figure("21_ai_assistant.jpg", "图 3-18 AI 运维助手弹窗（DeepSeek + Harness）：全站巡检表格、展开的 Harness 工具调用轨迹与大屏联动胶囊"),
         "d_ov": shot_figure("18_scdfe_d_overview.jpg", "图 4-1 scdfe_d 设备采集总览：设备/点表/控调点统计、采集周期设置与最近 40 批耗时曲线"),
         "d_meas": shot_figure("19_scdfe_d_measurements.jpg", "图 4-2 scdfe_d 量测与参数：按设备表核对当前值/源时标/质量字，支持批量修改与草稿核对"),
         "d_ctrl": shot_figure("20_scdfe_d_controls.jpg", "图 4-3 scdfe_d 设备控制（指令下发）：遥控/遥调状态监视、闭锁校验、上下限拦截与回执追踪"),
@@ -1092,12 +1099,13 @@ def build_manual_html() -> str:
       <a class="sub" href="#sec-3-10">3.10 告警中心</a>
       <a class="sub" href="#sec-3-11">3.11 通信图与数据完整率</a>
       <a class="sub" href="#sec-3-12">3.12 运行日志</a>
+      <a class="sub" href="#sec-3-13">3.13 AI 运维助手弹窗（DeepSeek + Harness）</a>
       <a href="#sec-4">4. 设备量测工作台（8980）逐页说明</a>
       <a class="sub" href="#sec-4-1">4.1 设备采集总览</a>
       <a class="sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
       <a class="sub" href="#sec-4-3">4.3 设备控制（下发与定义）</a>
       <a class="sub" href="#sec-4-4">4.4 日志 / 诊断 / 采样管理</a>
-      <a href="#sec-5">5. 手把手示例教学（8 讲 · 31 步全配图）</a>
+      <a href="#sec-5">5. 手把手示例教学（8 讲 · 32 步全配图）</a>
       <a class="sub" href="#lab-1">示例 1：年/月/日下钻、同期对比与月报归档</a>
       <a class="sub" href="#lab-2">示例 2：气象单字段补录与暴雪推演</a>
       <a class="sub" href="#lab-3">示例 3：潮流微趋势、改限与曲线对比</a>
@@ -1126,7 +1134,7 @@ def build_manual_html() -> str:
           <div class="m-cover-main">
             <div class="m-cover-kicker">南极秦岭站综合能源微电网监控与运维平台</div>
             <h1>南极秦岭站综合能量管理系统（SCADA）<br/>软件使用说明书</h1>
-            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与工程工作台 8 大模块逐项图解、8 个高频场景共 31 步全配图手把手实战教学（全书内嵌 51 张真机实景截图），以及面向 AI 智能体调用的标准 MCP 服务接入指南。</p>
+            <p class="m-cover-sub">面向南极秦岭站值班运行人员与自动化维护工程师的 A4 装订实用手册：涵盖项目背景与特点、双端系统架构、监控门户 12 大页面与 DeepSeek + Harness AI 运维助手弹窗、工程工作台 8 大模块逐项图解、8 个高频场景共 32 步全配图手把手实战教学（全书内嵌 53 张真机实景截图），以及标准 MCP 服务接入指南。</p>
             <div class="m-meta-grid">
               <div class="m-meta-item"><span>值班监控门户（scada_portal）</span><strong>http://127.0.0.1:8981/</strong></div>
               <div class="m-meta-item"><span>工程配置工作台（scdfe_d）</span><strong>http://127.0.0.1:8980/</strong></div>
@@ -1151,7 +1159,7 @@ def build_manual_html() -> str:
 
       <!-- 第 2 页：纸质装订专用目录页 -->
       <section class="print-toc" aria-label="纸质打印目录">
-        <h2 class="print-toc-title">目 录<span>全书 11 章 · 51 张实景截图 · 8 讲 31 步教学</span></h2>
+        <h2 class="print-toc-title">目 录<span>全书 11 章 · 53 张实景截图 · 8 讲 32 步教学</span></h2>
         <div class="print-toc-cols">
           <div>
             <a class="ptoc-item" href="#sec-1">1. 项目背景、设计目的与产品特点</a>
@@ -1172,6 +1180,7 @@ def build_manual_html() -> str:
             <a class="ptoc-item sub" href="#sec-3-10">3.10 告警中心</a>
             <a class="ptoc-item sub" href="#sec-3-11">3.11 通信图与数据完整率</a>
             <a class="ptoc-item sub" href="#sec-3-12">3.12 运行日志</a>
+            <a class="ptoc-item sub" href="#sec-3-13">3.13 AI 运维助手弹窗（DeepSeek）</a>
           </div>
           <div>
             <a class="ptoc-item" href="#sec-4">4. 设备量测工作台（8980）逐页说明</a>
@@ -1179,7 +1188,7 @@ def build_manual_html() -> str:
             <a class="ptoc-item sub" href="#sec-4-2">4.2 量测与参数 / 量测定义</a>
             <a class="ptoc-item sub" href="#sec-4-3">4.3 设备控制（下发与定义）</a>
             <a class="ptoc-item sub" href="#sec-4-4">4.4 日志 / 诊断 / 采样管理</a>
-            <a class="ptoc-item" href="#sec-5">5. 手把手示例教学（8 讲 · 31 步全配图）</a>
+            <a class="ptoc-item" href="#sec-5">5. 手把手示例教学（8 讲 · 32 步全配图）</a>
             <a class="ptoc-item sub" href="#lab-1">示例 1：年/月/日下钻、同期对比与月报归档</a>
             <a class="ptoc-item sub" href="#lab-2">示例 2：气象单字段补录与暴雪推演</a>
             <a class="ptoc-item sub" href="#lab-3">示例 3：潮流微趋势、改限与曲线对比</a>
@@ -1436,6 +1445,16 @@ def build_manual_html() -> str:
       </ul>
       __SHOT_LOGS__
 
+      <h3 id="sec-3-13" class="page-break">3.13 AI 运维助手弹窗（DeepSeek + Agent Harness，快捷键 <code>Ctrl + J</code>）</h3>
+      <p>点击顶栏右上角 <strong>「AI 助手」</strong>（或任意页面按 <code>Ctrl + J</code>、或在 <code>Ctrl + K</code> 命令面板里搜「AI」）即可呼出内置的实用化 AI 运维副驾。它不是只能空聊天的对话窗口，而是直接挂在 29 个真实 SCADA MCP 工具和界面联动能力上的受控 <strong>Agent Harness</strong>：</p>
+      <ul>
+        <li><strong>DeepSeek 双模型 + 私有端点 + 离网巡检兜底</strong>：点弹窗右上角齿轮可配置 <code>DeepSeek-V3 (deepseek-chat)</code>、<code>DeepSeek-R1 (deepseek-reasoner，带折叠思维链)</code> 或局域网 Ollama / vLLM 等 OpenAI 兼容端点，支持一键「测试连接」，API Key 脱敏存于独立轻库 <code>scada_ai_assistant.db</code>；在南极纯离网或尚未填 Key 时，自动启用「本地离线巡检 Harness」，点击上方快捷芯片（全站巡检 / 告警排障 / 风机劣化 / 通信丢包 / 今日发电 / 当前页诊断）照样直接读库出报表。</li>
+        <li><strong>透明工具轨迹 + 界面双向联动</strong>：AI 每次查数都会实时流式展开 <strong>Harness 工具轨迹</strong>（显示调用了哪个 SCADA 工具、传参和耗时 ms）；回复底部附带可点击联动胶囊（如「打开告警中心 ↗」「定位 交流风电-1 ↗」「气象工况配置 ↗」），点击后自动跳转目标视图并把弹窗切为 <strong>右侧停靠副驾态</strong>，边盯大屏边看 AI 分析。</li>
+        <li><strong>工控安全审批门禁（Human-in-the-Loop）</strong>：只要 AI 计划执行告警确认、检修挂牌、气象推演、月报归档、修改量测上下限或下发 YK/YT 控调，Harness 会自动拦截并先做预检，在对话里弹出醒目的<strong>待审批卡片</strong>列出操作对象与风险，必须由值班员亲手点「批准执行」（高危控调还校验左下角控调锁）才会真正落盘并写入 <code>control_audit</code>。</li>
+        <li><strong>多会话与纪要导出</strong>：支持多会话切换、新建、删除确认，以及一键将整段巡检分析导出为 Markdown 纪要留底。</li>
+      </ul>
+      __SHOT_AI_ASSISTANT__
+
       <!-- 4. scdfe_d 工作台逐页说明 -->
       <h2 id="sec-4" class="page-break">4. 设备量测与控调工作台（scdfe_d · 8980）逐页说明</h2>
       <p>浏览器打开 <code>http://127.0.0.1:8980/</code>（或在监控门户顶栏点齿轮图标）就是工程师用的配置工作台。顶栏可以切换设备库、看连接状态，右边同样放了「监控门户 ↗」和「软件说明书 ↗」快捷入口。</p>
@@ -1465,9 +1484,9 @@ def build_manual_html() -> str:
         <li><strong>采样管理</strong>：按单个测点单独查实时采样曲线。</li>
       </ul>
 
-      <!-- 5. 手把手示例教学（8 讲 · 31 步全配图） -->
-      <h2 id="sec-5" class="page-break">5. 手把手示例教学（8 个常见场景 · 共 31 步全配图）</h2>
-      <p>光看功能说明容易忘，这一章挑出值班员和工程师平时最常干的 <strong>8 件实事</strong>，拆成 <strong>31 个具体步骤</strong>，<strong>每一步都配上真机操作截图</strong>。新同事照着图点一遍，十几分钟就能独立上岗。</p>
+      <!-- 5. 手把手示例教学（8 讲 · 32 步全配图） -->
+      <h2 id="sec-5" class="page-break">5. 手把手示例教学（8 个常见场景 · 共 32 步全配图）</h2>
+      <p>光看功能说明容易忘，这一章挑出值班员和工程师平时最常干的 <strong>8 件实事</strong>，拆成 <strong>32 个具体步骤</strong>，<strong>每一步都配上真机操作截图</strong>。新同事照着图点一遍，十几分钟就能独立上岗。</p>
       __LABS_HTML__
 
       <!-- 6. 界面怎么调顺手 -->
@@ -1491,7 +1510,7 @@ def build_manual_html() -> str:
         </thead>
         <tbody>
           <tr><td class="mono">1 ~ 9</td><td>依次切首页 / 极地管控 / 态势 / 流向 / 潮流 / 设备 / 告警 / 通信 / 日志</td><td class="mono">0 / R</td><td><code>0</code> 直达「统计报表」，<code>R</code> 立即刷新当前页</td></tr>
-          <tr><td class="mono">Ctrl + K</td><td>开全局命令面板（搜页面、搜 222 台设备、下载说明书）</td><td class="mono">/</td><td>光标直接跳进当前页搜索框</td></tr>
+          <tr><td class="mono">Ctrl + K</td><td>开全局命令面板（搜页面、搜 222 台设备、呼出 AI 助手、下载说明书）</td><td class="mono">Ctrl + J / /</td><td><code>Ctrl+J</code> 开/关 AI 运维助手，<code>/</code> 聚焦搜索框</td></tr>
           <tr><td class="mono">Alt + ↑ / ↓</td><td>调整侧边栏当前分组内菜单顺序</td><td class="mono">Esc</td><td>关弹窗、浮出菜单和审计抽屉</td></tr>
           <tr><td class="mono">W A S D / Q E</td><td>在「3D 站区」前后左右漫游、上下升降</td><td class="mono">双击侧栏右缘</td><td>侧边栏宽度一键复位 216px</td></tr>
         </tbody>
@@ -1541,6 +1560,8 @@ def build_manual_html() -> str:
           <tr><td class="mono">GET</td><td class="mono">/api/comm/completeness?days=14</td><td>近 7/14/30 天核心设备组每日采样完整率矩阵。</td></tr>
           <tr><td class="mono">GET/PUT</td><td class="mono">/api/weather</td><td>查或更新南极气象实测/补录与工况推演设置。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/api/logs/files &amp; /api/logs/read</td><td>年-月归档日志文件列表（支持 <code>?name=</code> 过滤）和日志检索。</td></tr>
+          <tr><td class="mono">GET/PUT/POST</td><td class="mono">/api/ai/config &amp; /test &amp; /sessions</td><td>AI 助手 DeepSeek 配置（Key 脱敏）、连通性测试与多会话增删查。</td></tr>
+          <tr><td class="mono">POST</td><td class="mono">/api/ai/chat/stream &amp; /api/ai/approve</td><td>DeepSeek + Harness SSE 流式对话，以及高危/运维写操作人工审批执行。</td></tr>
           <tr><td class="mono">GET</td><td class="mono">/manual &amp; /api/manual/download</td><td>在线看软件说明书，或加 <code>?format=html|pdf</code> 直接下载离线文件。</td></tr>
         </tbody>
       </table>
@@ -1589,19 +1610,19 @@ def build_manual_html() -> str:
       <!-- 9. 怎么安装启动、文件放哪 -->
       <h2 id="sec-9">9. 怎么安装启动、文件放哪</h2>
       <ul>
-        <li><strong>机器要求</strong>：Windows 10/11/Server 或 Linux 都能跑，装好 Python 3.11 以上就行（不需要额外 <code>pip install</code> 第三方包）；看网页用新版 Chrome 或 Edge。</li>
+        <li><strong>机器与 Python 要求</strong>：Windows 10/11/Server 或 Linux 都能跑，依赖基线已通过 <code>pyproject.toml</code> 与 <code>.python-version</code> 正式锁定在 <strong>Python 3.11+</strong>（核心监控门户、工程工作台、MCP 与 AI 助手均仅用标准库，不需要额外 <code>pip install</code> 第三方包）；看网页用新版 Chrome 或 Edge。</li>
       </ul>
-      <pre><code># 1. 启动 scdfe_d 工程工作台（端口 8980，带上 --collect 启动后台周期采集）
-python -B -m scdfe_d.web.server --port 8980 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling --collect
+      <pre><code># 1. 启动 scdfe_d 工程工作台（端口 8980，带上 --collect 启动后台周期采集；多版本环境可用 py -3.11）
+py -3.11 -B -m scdfe_d.web.server --port 8980 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling --collect
 
-# 2. 启动 scada_portal 监控门户（端口 8981）
-python -B -m scada_portal.server --port 8981 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
+# 2. 启动 scada_portal 监控门户（端口 8981，内置 DeepSeek + Harness AI 助手弹窗）
+py -3.11 -B -m scada_portal.server --port 8981 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
 
-# 3. 启动 AI MCP 服务（默认 Stdio；加 --transport http --port 8982 可供局域网 Agent 调用）
-python -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
+# 3. 启动外部 AI MCP 服务（默认 Stdio；加 --transport http --port 8982 可供局域网 Agent 调用）
+py -3.11 -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspace-root D:\codex\workspace --runtime-name realtime --scene-name qinling
 
-# 4. 跑一遍全量自动化回归测试（改代码后推荐跑）
-python -m unittest tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe_d_controls tests.test_scdfe_d_interval -v</code></pre>
+# 4. 跑一遍全量 29 项自动化回归测试（改代码后推荐跑）
+py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe_d_controls tests.test_scdfe_d_interval -v</code></pre>
       <pre><code>&lt;workspace_root&gt;/&lt;runtime_name&gt;/&lt;scene_name&gt;/
 ├── model/qinling.svg                  # 站里的一次系统矢量接线图
 └── sqldb/
@@ -1623,7 +1644,7 @@ python -m unittest tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe
           <tr><td>气温 / 气压 / 覆冰显示 <code>—</code></td><td>现场还没接对应传感器，程序按规矩留空不编数。</td><td>真需要评估采暖或覆冰时，点顶栏气象胶囊单独补填那一项就行，不想补就让它保持 <code>—</code>。</td></tr>
           <tr><td>统计报表里某几个小时或某几天是空的</td><td>那段时间没开采集，或者刚升级完后台还在补算历史小时表。</td><td>稍等几秒刷新一下，再去「通信图 → 数据完整率」看看那几天到底采了多少分钟。</td></tr>
           <tr><td>更新代码后网页样子没变</td><td>浏览器还缓存着旧版 JS/CSS 文件。</td><td>按 <code>Ctrl + F5</code> 强刷缓存，并确认 <code>8980</code> 和 <code>8981</code> 两个后台进程都重启过了。</td></tr>
-          <tr><td>改完功能想重新生成说明书和截图</td><td>界面更新后需要同步刷新这 51 张截图与离线文档。</td><td>确保双端开着，依次跑 <code>node tools/capture_manual_shots.mjs</code> 和 <code>python -B tools/build_manual.py</code>，<code>docs/</code> 里的 HTML 和 PDF 就会自动更新。</td></tr>
+          <tr><td>改完功能想重新生成说明书和截图</td><td>界面更新后需要同步刷新这 53 张截图与离线文档。</td><td>确保双端开着，依次跑 <code>node tools/capture_manual_shots.mjs</code> 和 <code>py -3.11 -B tools/build_manual.py</code>，<code>docs/</code> 里的 HTML 和 PDF 就会自动更新。</td></tr>
         </tbody>
       </table>
 
@@ -1638,9 +1659,9 @@ python -m unittest tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe
       <h3>11.1 目前已经扎扎实实做完的事</h3>
       <ul>
         <li><strong>把“值班盯盘”和“工程维护”彻底理清</strong>：<code>8981</code> 监控门户覆盖了首页大屏、极地气象推演、运行态势、全景流向、离线 3D 站区、按日/月/年统计与桑基图、专项分析（散点/氢储工艺/小多图）、一次潮流图、设备图、告警中心、通信完整率与年-月日志树共 12 个页面；<code>8980</code> 工作台把采集节拍、点表映射、批量调参、指令下发和诊断全部网页化。</li>
-        <li><strong>把高阶运维分析、自动归档与 AI MCP 能力一并落地</strong>：全面支持全量 6 项环境传感器（气温、风速、辐照、气压、覆冰、积雪）自动识别与无缝接管；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风速分段三次理论基准曲线与单机性能比 <code>PR</code> 劣化预警，并打通通信图 RTU 卡片、专项分析风机/储能行与 3D 检视面板的一键下钻定位；同时新增纯标准库 <code>scada_mcp</code> 服务（Stdio / Streamable HTTP 8982，29 Tools + 7+2 Resources + 5 Prompts），让 AI 智能体在三层安全护栏下直接协助值班巡检与故障排查。</li>
-        <li><strong>把性能和体验卡点一个个抠掉了</strong>：首页首屏不加载 3D 库，HTTP 开启长连接且静态大图免重复压缩，历史库做了 WAL 防阻塞、分批清理和永久小时汇总表；前端修复了徽标语义色、视图裁切、表头透字、弹窗快捷键穿透与控调竞态，并把国际化增量翻译和 14 套亮/暗主题调顺。</li>
-        <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 51 张真机截图、8 讲 31 步手把手教学的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
+        <li><strong>把高阶运维分析、自动归档、MCP 与站内 AI 助手弹窗一并落地</strong>：全面支持全量 6 项环境传感器自动识别；统计报表内置跨年同期对比（YoY）与自动化/手动 A4 月报归档；专项分析内置风机分段三次理论基准与单机性能比 <code>PR</code> 劣化预警；新增纯 Python 3.11 标准库 <code>scada_mcp</code> 服务（Stdio / Streamable HTTP 8982，29 Tools + 7+2 Resources + 5 Prompts），并在门户顶栏内置基于 <strong>DeepSeek（V3/R1）+ Agent Harness</strong> 的 AI 运维助手弹窗（支持离网巡检兜底、流式思考与工具轨迹、右侧停靠副驾、大屏一键联动与 Human-in-the-Loop 工控审批门禁）。</li>
+        <li><strong>把性能和体验卡点一个个抠掉了</strong>：依赖基线正式固化为 Python 3.11（<code>pyproject.toml</code> / <code>.python-version</code>），首页首屏不加载 3D 库，HTTP 开启长连接且静态大图免重复压缩，历史库做了 WAL 防阻塞、分批清理和永久小时汇总表，AI 会话独立存储于轻量 WAL 库 <code>scada_ai_assistant.db</code> 零写锁争抢；前端修复了徽标语义色、视图裁切、表头透字、弹窗快捷键穿透与控调竞态，并把国际化增量翻译和 14 套亮/暗主题调顺。</li>
+        <li><strong>把文档和培训直接嵌进系统里</strong>：把这本带 53 张真机截图、8 讲 32 步手把手教学的标准 A4 打印版说明书直接挂在双端顶栏与 <code>Ctrl+K</code> 命令面板里，随时能在线看，也能点一下导出离线 HTML 或 A4 PDF 打印装订。</li>
       </ul>
 
       <h3>11.2 现场使用时需要注意的边界</h3>
@@ -1657,7 +1678,7 @@ python -m unittest tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe
       </ul>
 
       <footer class="m-footer">
-        <span>南极秦岭站综合能量管理系统（SCADA）软件说明书 · 全功能图解与 31 步实战教学版（A4）</span>
+        <span>南极秦岭站综合能量管理系统（SCADA）软件说明书 · 全功能图解与 32 步实战教学版（A4）</span>
         <span>文档产物：docs/scada_software_manual.html · docs/scada_software_manual.pdf</span>
       </footer>
     </article>
@@ -1685,6 +1706,7 @@ python -m unittest tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe
         "__SHOT_COMM_OV__": shots["comm_ov"],
         "__SHOT_COMM_CP__": shots["comm_cp"],
         "__SHOT_LOGS__": shots["logs"],
+        "__SHOT_AI_ASSISTANT__": shots["ai_assistant"],
         "__SHOT_D_OV__": shots["d_ov"],
         "__SHOT_D_MEAS__": shots["d_meas"],
         "__SHOT_D_CTRL__": shots["d_ctrl"],

@@ -7333,6 +7333,7 @@
         action: () => $("#control-lock-btn")?.click(),
       },
       { group: "操作", title: "操作审计", sub: "AUDIT", action: () => $("#control-audit-btn")?.click() },
+      { group: "操作", title: "AI 运维助手 (DeepSeek)", sub: "Ctrl+J", action: () => window.ScadaAiAssistant?.open() },
       { group: "操作", title: "南极气象工况输入", sub: "WX", action: () => openWeatherDialog() },
       { group: "操作", title: "打印报表", sub: "REPORT", action: () => window.open("/api/report/daily?format=html", "_blank", "noopener") },
       { group: "操作", title: "导出 CSV", sub: "CSV", action: () => { location.href = "/api/report/daily?format=csv"; } },
@@ -8380,6 +8381,52 @@
   const initialView = validViews.includes(initialHash)
     ? initialHash
     : (pathViewMap[location.pathname] || "home");
+  // 向独立 AI 助手模块（portal-ai.js）暴露轻量安全的门户桥接接口
+  window.ScadaPortalBridge = {
+    getContext() {
+      let dev = null;
+      if (state.view === "devices" && state.devSelected) {
+        const found = (state.devItems || []).find(
+          (d) => d.dev_id === state.devSelected.dev_id || (d.table_name === state.devSelected.table_name && d.idx === state.devSelected.idx)
+        );
+        dev = {
+          table_name: state.devSelected.table_name,
+          idx: state.devSelected.idx,
+          dev_id: state.devSelected.dev_id,
+          name: found?.name || "",
+        };
+      } else if (state.view === "powerflow" && state.pfSelectedDev) {
+        const pfObj = state.pfData?.devices?.[state.pfSelectedDev];
+        if (pfObj) {
+          dev = { table_name: pfObj.table_name, idx: pfObj.idx, dev_id: pfObj.dev_id, name: pfObj.name || "" };
+        }
+      }
+      return {
+        view: state.view,
+        selectedDevice: dev,
+        controlUnlocked: Boolean(state.controlUnlocked),
+        lang: window.ScadaI18n?.getLang?.() || "zh-CN",
+      };
+    },
+    navigate(view) {
+      if (validViews.includes(view)) switchView(view);
+    },
+    openDevice(tableName, idx) {
+      state.devSelected = { table_name: String(tableName), idx: Number(idx), dev_id: `${tableName}:${idx}` };
+      switchView("devices");
+    },
+    openWeather() {
+      openWeatherDialog();
+    },
+    openMonthlyArchive() {
+      switchView("statistics");
+      setTimeout(() => $("#st-archive-btn")?.click(), 120);
+    },
+    refresh() {
+      refreshCurrentView();
+    },
+  };
+
   switchView(initialView, false);
   resetTimer();
 })();

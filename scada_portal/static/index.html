@@ -9,6 +9,7 @@
     <script defer src="/static/ui-i18n.js"></script>
     <script defer src="/static/portal-charts.js"></script>
     <script defer src="/static/portal-extras.js"></script>
+    <script defer src="/static/portal-ai.js"></script>
     <script defer src="/static/portal.js"></script>
   </head>
   <body class="view-home">
@@ -63,6 +64,11 @@
       </div>
 
       <div class="header-tools">
+        <button type="button" class="ai-topbar-btn" id="portal-ai-btn" title="AI 运维助手 (DeepSeek + Harness · Ctrl+J)" aria-label="AI 运维助手">
+          <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 9.8 8.6 4 10.8l5.8 2.2L12 19l2.2-6 5.8-2.2-5.8-2.2L12 3z"/><path d="M19 3v3m-1.5-1.5h3M5 18v3m-1.5-1.5h3"/></svg>
+          <span>AI 助手</span>
+          <i class="ai-dot" aria-hidden="true"></i>
+        </button>
         <button type="button" class="wx-inline-pill topbar-weather-pill" id="topbar-weather-pill" data-open-weather title="配置南极气象与环境工况">
           <svg class="ui-ico sm c-accent" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M4.93 4.93l14.14 14.14M2 12h20M4.93 19.07 19.07 4.93"/></svg>
           <strong data-wx-badge-val>--°C · --m/s</strong>
@@ -2236,5 +2242,100 @@
         </table>
       </div>
     </dialog>
+
+    <!-- DeepSeek + Agent Harness AI 运维助手弹窗（支持居中模态与右侧停靠副驾切换） -->
+    <div class="ai-modal-root" id="ai-assistant-modal" hidden>
+      <div class="ai-backdrop" id="ai-backdrop"></div>
+      <section class="ai-window" role="dialog" aria-modal="false" aria-labelledby="ai-modal-title">
+        <header class="ai-head">
+          <div class="ai-head-left">
+            <span class="ai-brand-dot" aria-hidden="true">AI</span>
+            <h3 id="ai-modal-title">AI 运维助手</h3>
+            <span class="ai-mode-pill info" id="ai-mode-pill">离线巡检</span>
+            <span class="ai-ctx-badge" id="ai-ctx-badge" title="当前感知的页面与设备上下文">系统首页</span>
+          </div>
+          <div class="ai-head-right">
+            <select id="ai-session-select" class="ai-sel" aria-label="历史会话"></select>
+            <button type="button" class="ui-ico-btn sm" id="ai-new-session-btn" title="新建会话" aria-label="新建会话">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button type="button" class="ui-ico-btn sm" id="ai-del-session-btn" title="删除当前会话" aria-label="删除当前会话">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/></svg>
+            </button>
+            <button type="button" class="ui-ico-btn sm" id="ai-export-btn" title="导出 Markdown 巡检纪要" aria-label="导出纪要">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/></svg>
+            </button>
+            <button type="button" class="ui-ico-btn sm" id="ai-settings-btn" title="DeepSeek 与 Harness 设置" aria-label="模型设置">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            </button>
+            <button type="button" class="ui-ico-btn sm" id="ai-dock-btn" title="停靠右侧（边看大屏边问 AI）" aria-label="切换停靠模式">
+              <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+            </button>
+            <button type="button" class="ui-ico-btn sm" id="ai-close-btn" title="关闭 (Esc)" aria-label="关闭">×</button>
+          </div>
+        </header>
+
+        <!-- 紧凑配置抽屉（默认收起） -->
+        <form class="ai-settings-pane" id="ai-settings-pane" hidden>
+          <div class="ai-cfg-grid">
+            <label class="ai-cfg-field">
+              <span>快速预设</span>
+              <select id="ai-cfg-preset">
+                <option value="">自定义</option>
+                <option value="deepseek">DeepSeek 官方 V3 (Chat)</option>
+                <option value="deepseek_r1">DeepSeek 官方 R1 (Reasoner)</option>
+                <option value="ollama">本地 Ollama (127.0.0.1:11434)</option>
+                <option value="offline">本地离线巡检 Harness</option>
+              </select>
+            </label>
+            <label class="ai-cfg-field">
+              <span>模型 ID</span>
+              <input id="ai-cfg-model" type="text" placeholder="deepseek-chat" />
+            </label>
+            <label class="ai-cfg-field span2">
+              <span>API Base URL</span>
+              <input id="ai-cfg-base" type="url" placeholder="https://api.deepseek.com" />
+            </label>
+            <label class="ai-cfg-field span2">
+              <span>DeepSeek API Key <small id="ai-cfg-key-status"></small></span>
+              <input id="ai-cfg-key" type="password" autocomplete="off" placeholder="sk-..." />
+            </label>
+            <label class="ai-cfg-field">
+              <span>最大工具步数</span>
+              <input id="ai-cfg-steps" type="number" min="1" max="12" value="8" />
+            </label>
+            <label class="ai-cfg-check">
+              <input id="ai-cfg-allow-ctrl" type="checkbox" />
+              <span>允许审批后执行高危控调</span>
+            </label>
+          </div>
+          <div class="ai-cfg-actions">
+            <span class="ai-cfg-msg" id="ai-cfg-msg"></span>
+            <button type="button" class="btn secondary xs" id="ai-cfg-test">测试连接</button>
+            <button type="submit" class="btn primary xs">保存配置</button>
+            <button type="button" class="btn secondary xs" id="ai-cfg-close">收起</button>
+          </div>
+        </form>
+
+        <!-- 高频运维快捷指令条 -->
+        <div class="ai-quick-bar" id="ai-quick-bar"></div>
+
+        <!-- 主消息与 Harness 轨迹区 -->
+        <div class="ai-msg-list" id="ai-msg-list" role="log" aria-live="polite"></div>
+
+        <!-- 底部输入与模型切换栏 -->
+        <footer class="ai-composer">
+          <div class="ai-composer-meta">
+            <select id="ai-model-select" class="ai-sel" aria-label="选择模型"></select>
+            <span class="ai-live-status" id="ai-live-status">就绪 · 29 SCADA Tools</span>
+          </div>
+          <div class="ai-input-row">
+            <textarea id="ai-input" rows="2" placeholder="输入运维问题或指令（Enter 发送，Shift+Enter 换行）…"></textarea>
+            <button type="button" class="btn primary" id="ai-send-btn">发送</button>
+            <button type="button" class="btn danger" id="ai-stop-btn" hidden>停止</button>
+          </div>
+        </footer>
+      </section>
+    </div>
   </body>
 </html>
