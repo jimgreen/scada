@@ -5109,7 +5109,7 @@ class PortalService:
         base_payload: dict[str, Any] | None = None
         with self._cache_lock:
             cached = self._stats_cache.get(cache_key)
-            if cached is not None and (now_mono - cached[0]) < 8.0:
+            if cached is not None and (now_mono - cached[0]) < 15.0:
                 base_payload = cached[1]
 
         if base_payload is not None and cmp_l != "prev_year":
@@ -5153,6 +5153,7 @@ class PortalService:
                 ov_e = min(end_ms, (rollup_max // 3_600_000) * 3_600_000 + 3_600_000) if rollup_max is not None else start_ms
                 need_sync_s: int | None = None
                 need_sync_e: int | None = None
+                st_cnt = 0
                 if rollup_min is not None and ov_e > ov_s:
                     # 检查已有小时覆盖
                     st_stat = conn.execute(
@@ -5175,8 +5176,18 @@ class PortalService:
                         need_sync_e = min(ov_e, curr_hr + 3_600_000)
 
             if need_sync_s is not None and need_sync_e is not None and need_sync_e > need_sync_s:
-                with self._backfill_lock:
-                    self._sync_station_hourly_range(need_sync_s, need_sync_e, devices=devices)
+                # 仅当目标区间完全为空且跨度不超过 2 天时同步等待补算；其余情况非阻塞尝试，避免后台大库回填阻塞 HTTP/MCP 请求
+                must_wait = (st_cnt == 0) and ((need_sync_e - need_sync_s) <= 2 * 86_400_000)
+                if must_wait:
+                    with self._backfill_lock:
+                        self._sync_station_hourly_range(need_sync_s, need_sync_e, devices=devices)
+                elif self._backfill_lock.acquire(blocking=False):
+                    try:
+                        # 仅即时补算最多最近 2 小时，长区间缺口交由后台线程异步完成
+                        fast_s = max(need_sync_s, need_sync_e - 2 * 3_600_000)
+                        self._sync_station_hourly_range(fast_s, need_sync_e, devices=devices)
+                    finally:
+                        self._backfill_lock.release()
 
             # 2. 毫秒级读取目标区间小时记录与全库可用日期索引
             with self._open_history(readonly=True) as conn:
@@ -5469,7 +5480,7 @@ class PortalService:
         now_mono = time.monotonic()
         with self._cache_lock:
             cached = self._analytics_cache.get(span_hours)
-            if cached is not None and (now_mono - cached[0]) < 5.0:
+            if cached is not None and (now_mono - cached[0]) < 15.0:
                 return cached[1]
 
         devices = self._read_all_devices()
@@ -5811,7 +5822,7 @@ class PortalService:
         now_mono = time.monotonic()
         with self._cache_lock:
             cached = self._completeness_cache.get(span_days)
-            if cached is not None and (now_mono - cached[0]) < 20.0:
+            if cached is not None and (now_mono - cached[0]) < 60.0:
                 return cached[1]
         local_now = datetime.now().astimezone()
         tz = local_now.tzinfo
@@ -5865,19 +5876,23 @@ class PortalService:
         if self.history_db.is_file() and probes:
             with self._open_history(readonly=True) as conn:
                 for row_name, tbl, idx_i, metric in probes:
-                    # 一次聚簇范围查询拿到该设备近 N 天所有分钟时间戳
-                    b_rows = conn.execute(
-                        "SELECT bucket_ms FROM device_minute_rollup "
-                        "WHERE table_name=? AND idx=? AND metric=? AND bucket_ms>=? AND bucket_ms<=?",
-                        (tbl, idx_i, metric, start_ms, now_ms),
+                    # 直接在 SQLite 索引端按天分桶计数，避免拉取数十万分钟时间戳在 Python 逐条 strftime（42s -> ~30ms）
+                    g_rows = conn.execute(
+                        "SELECT CAST((bucket_ms - ?) / 86400000 AS INTEGER) AS day_idx, COUNT(*) "
+                        "FROM device_minute_rollup "
+                        "WHERE table_name=? AND idx=? AND metric=? AND bucket_ms>=? AND bucket_ms<=? "
+                        "GROUP BY day_idx",
+                        (start_ms, tbl, idx_i, metric, start_ms, now_ms),
                     ).fetchall()
-                    day_counts: dict[str, int] = defaultdict(int)
-                    for (b_ms,) in b_rows:
-                        d_key = datetime.fromtimestamp(int(b_ms) / 1000.0, tz=tz).strftime("%Y-%m-%d")
-                        day_counts[d_key] += 1
+                    day_counts: dict[int, int] = {}
+                    for d_idx, cnt in g_rows:
+                        if d_idx is not None:
+                            di = int(d_idx)
+                            if 0 <= di < span_days:
+                                day_counts[di] = int(cnt)
                     cells: list[dict[str, Any]] = []
-                    for d_key, d_lbl, _, _, expected in day_specs:
-                        cnt = day_counts.get(d_key, 0)
+                    for i, (d_key, d_lbl, _, _, expected) in enumerate(day_specs):
+                        cnt = day_counts.get(i, 0)
                         if cnt <= 0:
                             cells.append({"date": d_key, "minutes": 0, "expected": expected, "pct": None})
                         else:

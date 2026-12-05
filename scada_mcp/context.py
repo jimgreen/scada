@@ -10,20 +10,25 @@
 """
 from __future__ import annotations
 
+import copy
+import http.client
 import json
 import logging
 from pathlib import Path
+import socket
 import threading
+import time
 from typing import Any
-import urllib.error
-from urllib.parse import urlencode
-import urllib.request
+from urllib.parse import urlencode, urlsplit
 
 from core.web_database import DEFAULT_WORKSPACE_ROOT
 from scada_portal.service import PortalService
 from scdfe_d.service import DeviceStore
 
 LOG = logging.getLogger("scada.mcp.context")
+_BREAKER_COOLDOWN_SEC = 15.0
+_GET_CACHE_TTL_SEC = 2.0
+_GET_CACHE_MAX_ENTRIES = 64
 
 
 class ScadaMcpContext:
@@ -71,6 +76,24 @@ class ScadaMcpContext:
         self._lock = threading.Lock()
         self._portal: PortalService | None = None
         self._device_store: DeviceStore | None = None
+        self._init_http_runtime()
+
+    def _init_http_runtime(self) -> None:
+        """初始化 HTTP/1.1 Keep-Alive 连接池、快速断路器与短时只读热缓存。"""
+        if not hasattr(self, "_http_tls"):
+            self._http_tls = threading.local()
+        if not hasattr(self, "_http_pool_lock"):
+            self._http_pool_lock = threading.Lock()
+        if not hasattr(self, "_http_all_conns"):
+            self._http_all_conns: set[http.client.HTTPConnection] = set()
+        if not hasattr(self, "_breaker_lock"):
+            self._breaker_lock = threading.Lock()
+        if not hasattr(self, "_breaker_until"):
+            self._breaker_until: dict[str, float] = {}
+        if not hasattr(self, "_get_cache_lock"):
+            self._get_cache_lock = threading.Lock()
+        if not hasattr(self, "_get_cache"):
+            self._get_cache: dict[str, tuple[float, Any]] = {}
 
     @property
     def portal(self) -> PortalService:
@@ -117,6 +140,79 @@ class ScadaMcpContext:
                 "如需允许 AI 在人工二次确认后执行物理控调或改限，请在启动 MCP 服务时显式添加 --allow-control 参数。"
             )
 
+    def _is_circuit_open(self, base_url: str) -> bool:
+        self._init_http_runtime()
+        now = time.monotonic()
+        with self._breaker_lock:
+            until = self._breaker_until.get(base_url, 0.0)
+            if until > now:
+                return True
+            if until:
+                self._breaker_until.pop(base_url, None)
+            return False
+
+    def _trip_circuit(self, base_url: str) -> None:
+        self._init_http_runtime()
+        with self._breaker_lock:
+            self._breaker_until[base_url] = time.monotonic() + _BREAKER_COOLDOWN_SEC
+
+    def _clear_get_cache(self) -> None:
+        self._init_http_runtime()
+        with self._get_cache_lock:
+            self._get_cache.clear()
+
+    def _get_thread_conn(self, base_url: str, timeout: float) -> tuple[http.client.HTTPConnection, str]:
+        """获取当前线程复用的 HTTP/1.1 Keep-Alive 直连对象（彻底绕过 Windows 注册表代理检查）。"""
+        self._init_http_runtime()
+        parsed = urlsplit(base_url)
+        scheme = (parsed.scheme or "http").lower()
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or (443 if scheme == "https" else 80)
+        prefix = parsed.path.rstrip("/")
+        pool_key = f"{scheme}://{host}:{port}"
+
+        conns: dict[str, http.client.HTTPConnection] | None = getattr(self._http_tls, "conns", None)
+        if conns is None:
+            conns = {}
+            self._http_tls.conns = conns
+
+        conn = conns.get(pool_key)
+        if conn is None:
+            if scheme == "https":
+                conn = http.client.HTTPSConnection(host, port, timeout=timeout)
+            else:
+                conn = http.client.HTTPConnection(host, port, timeout=timeout)
+            conns[pool_key] = conn
+            with self._http_pool_lock:
+                self._http_all_conns.add(conn)
+        else:
+            conn.timeout = timeout
+            if conn.sock is not None:
+                try:
+                    conn.sock.settimeout(timeout)
+                except OSError:
+                    pass
+        return conn, prefix
+
+    def _drop_thread_conn(self, base_url: str) -> None:
+        self._init_http_runtime()
+        parsed = urlsplit(base_url)
+        scheme = (parsed.scheme or "http").lower()
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or (443 if scheme == "https" else 80)
+        pool_key = f"{scheme}://{host}:{port}"
+        conns: dict[str, http.client.HTTPConnection] | None = getattr(self._http_tls, "conns", None)
+        if not conns:
+            return
+        conn = conns.pop(pool_key, None)
+        if conn is not None:
+            with self._http_pool_lock:
+                self._http_all_conns.discard(conn)
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     def _http_call(
         self,
         base_url: str | None,
@@ -125,44 +221,103 @@ class ScadaMcpContext:
         *,
         query: dict[str, Any] | None = None,
         payload: dict[str, Any] | None = None,
-        timeout: float = 8.0,
+        timeout: float = 12.0,
         expect_json: bool = True,
     ) -> tuple[bool, Any]:
-        """通用本地 HTTP 桥接调用：不可达时返回 (False, err)；业务 4xx/5xx 抛出明确 ValueError。"""
+        """通用本地 HTTP/1.1 Keep-Alive 桥接调用：绕过系统代理、带熔断冷却与短时只读热缓存。"""
         if not base_url:
             return False, "未启用 HTTP 桥接"
-        url = f"{base_url}{api_path}"
+        self._init_http_runtime()
+
+        verb = method.upper()
+        req_path = api_path
         if query:
             clean_q = {k: str(v) for k, v in query.items() if v is not None and str(v) != ""}
             if clean_q:
-                url = f"{url}?{urlencode(clean_q)}"
+                req_path = f"{req_path}?{urlencode(clean_q)}"
+
+        cache_key = f"{base_url}{req_path}|{int(expect_json)}"
+        if verb == "GET":
+            now = time.monotonic()
+            with self._get_cache_lock:
+                hit = self._get_cache.get(cache_key)
+                if hit is not None and (now - hit[0]) < _GET_CACHE_TTL_SEC:
+                    return True, copy.deepcopy(hit[1]) if isinstance(hit[1], (dict, list)) else hit[1]
+        else:
+            # 任意写请求立即失效只读热缓存，确保后续读取立即看到最新状态
+            self._clear_get_cache()
+
+        if self._is_circuit_open(base_url):
+            return False, "HTTP 桥接短时熔断，直连本地"
+
         body_bytes = None
-        headers = {"Accept": "application/json" if expect_json else "*/*"}
+        headers = {
+            "Accept": "application/json" if expect_json else "*/*",
+            "Accept-Encoding": "identity",
+            "Connection": "keep-alive",
+        }
         if payload is not None:
             body_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
-        req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method.upper())
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
-                if not expect_json:
-                    return True, raw
-                text = raw.decode("utf-8", errors="replace")
-                return True, json.loads(text) if text.strip() else {}
-        except urllib.error.HTTPError as exc:
+
+        # 复用长连接遇到服务端空闲关闭时自动重连重试 1 次（仅限建连/半开断链，不重复执行非幂等写）
+        max_attempts = 2 if verb == "GET" else 1
+        last_err: str = ""
+        for attempt in range(max_attempts):
             try:
-                err_body = exc.read().decode("utf-8", errors="replace")
-                parsed = json.loads(err_body)
-                msg = (
-                    parsed.get("error", {}).get("message")
-                    if isinstance(parsed.get("error"), dict)
-                    else parsed.get("error") or err_body
-                )
-            except Exception:
-                msg = str(exc)
-            raise ValueError(f"后端服务返回 HTTP {exc.code}: {msg}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            return False, str(exc)
+                conn, prefix = self._get_thread_conn(base_url, timeout)
+                full_path = f"{prefix}{req_path}" if prefix else req_path
+                conn.request(verb, full_path, body=body_bytes, headers=headers)
+                if conn.sock is not None:
+                    try:
+                        conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    except OSError:
+                        pass
+                resp = conn.getresponse()
+                raw = resp.read()
+                status = resp.status
+                if (resp.getheader("Connection") or "").lower() == "close":
+                    self._drop_thread_conn(base_url)
+                if status >= 400:
+                    try:
+                        err_body = raw.decode("utf-8", errors="replace")
+                        parsed = json.loads(err_body)
+                        msg = (
+                            parsed.get("error", {}).get("message")
+                            if isinstance(parsed.get("error"), dict)
+                            else parsed.get("error") or err_body
+                        )
+                    except Exception:
+                        msg = f"HTTP {status}"
+                    raise ValueError(f"后端服务返回 HTTP {status}: {msg}")
+                if not expect_json:
+                    result_val: Any = raw
+                else:
+                    text = raw.decode("utf-8", errors="replace")
+                    result_val = json.loads(text) if text.strip() else {}
+                if verb == "GET":
+                    with self._get_cache_lock:
+                        if len(self._get_cache) >= _GET_CACHE_MAX_ENTRIES:
+                            self._get_cache.clear()
+                        self._get_cache[cache_key] = (
+                            time.monotonic(),
+                            copy.deepcopy(result_val) if isinstance(result_val, (dict, list)) else result_val,
+                        )
+                return True, result_val
+            except ValueError:
+                raise
+            except (http.client.HTTPException, OSError, TimeoutError) as exc:
+                last_err = str(exc) or type(exc).__name__
+                self._drop_thread_conn(base_url)
+                # 明确连接被拒绝（服务未启动）直接熔断，无需重试
+                if isinstance(exc, ConnectionRefusedError):
+                    self._trip_circuit(base_url)
+                    return False, last_err
+                if attempt + 1 < max_attempts:
+                    continue
+                self._trip_circuit(base_url)
+                return False, last_err
+        return False, last_err
 
     def call_portal(
         self,
@@ -172,7 +327,7 @@ class ScadaMcpContext:
         *,
         query: dict[str, Any] | None = None,
         payload: dict[str, Any] | None = None,
-        timeout: float = 10.0,
+        timeout: float = 12.0,
         expect_json: bool = True,
     ) -> Any:
         """优先调用运行中的 8981 门户接口，不可达时自动回退本地 PortalService。"""
@@ -212,6 +367,15 @@ class ScadaMcpContext:
         )
 
     def close(self) -> None:
+        if hasattr(self, "_http_pool_lock") and hasattr(self, "_http_all_conns"):
+            with self._http_pool_lock:
+                conns = list(self._http_all_conns)
+                self._http_all_conns.clear()
+            for c in conns:
+                try:
+                    c.close()
+                except Exception:
+                    pass
         with self._lock:
             if self._device_store is not None:
                 try:

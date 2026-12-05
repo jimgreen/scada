@@ -211,7 +211,16 @@ class _InProcessMcpContext(ScadaMcpContext):
         self._tls.allow_control = bool(value)
 
     def close(self) -> None:
-        # 不关闭外部托管的 PortalService，仅释放按需打开的 DeviceStore
+        # 释放持久 HTTP 连接池（8980 探活连接）及按需打开的 DeviceStore，不关闭外部托管的 PortalService
+        if hasattr(self, "_http_pool_lock") and hasattr(self, "_http_all_conns"):
+            with self._http_pool_lock:
+                conns = list(self._http_all_conns)
+                self._http_all_conns.clear()
+            for c in conns:
+                try:
+                    c.close()
+                except Exception:
+                    pass
         with self._lock:
             if self._device_store is not None:
                 try:

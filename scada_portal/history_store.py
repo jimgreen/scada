@@ -71,6 +71,9 @@ class ReadOnlyConnPool:
             conn.row_factory = sqlite3.Row
             conn.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
             conn.execute("PRAGMA temp_store=MEMORY")
+            # 为 GB 级历史只读查询提供 32 MiB 页缓存，显著降低 B-Tree 磁盘冷页抖动
+            conn.execute("PRAGMA cache_size=-32768")
+            conn.execute("PRAGMA query_only=ON")
             cache[key] = (ident, conn)
             with self._lock:
                 if self._closed:

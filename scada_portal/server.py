@@ -75,6 +75,8 @@ _MIME_TYPES = {
 
 class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # 禁用 Nagle 算法，消除 Windows 回环 HTTP/1.1 分段写入延迟 ACK
+    disable_nagle_algorithm = True
 
     @property
     def service(self) -> PortalService:

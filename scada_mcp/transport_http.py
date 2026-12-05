@@ -30,6 +30,8 @@ _MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 
 class _McpHttpHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # 禁用 Nagle 算法，消除 Windows 回环 HTTP/1.1 Keep-Alive 分段写入 40ms/200ms 延迟 ACK
+    disable_nagle_algorithm = True
 
     @property
     def mcp(self) -> McpServer:
