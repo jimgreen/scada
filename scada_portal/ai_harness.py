@@ -27,7 +27,7 @@ import urllib.request
 import uuid
 
 from core.web_http import browser_safe
-from scada_mcp.context import ScadaMcpContext
+from scada_mcp.context import ScadaMcpContext, _default_local_service_url
 from scada_mcp.protocol import McpServer, ToolDef
 from scada_mcp.tools import register_tools
 
@@ -194,9 +194,9 @@ class _InProcessMcpContext(ScadaMcpContext):
         self._default_allow_control = bool(allow_control)
         self._tls = threading.local()
         self.direct_only = False
-        # 复用进程内 PortalService，仅对 scdfe_d（8980）保留本地 HTTP 探测
+        # 复用进程内 PortalService，仅对 scdfe_d 保留本地 HTTP 探测（动态读取 config.py 端口）
         self.portal_url = None
-        self.scdfe_d_url = "http://127.0.0.1:8980"
+        self.scdfe_d_url = _default_local_service_url("scdfe_d")
         self._portal_kwargs = {}
         self._lock = threading.Lock()
         self._portal = portal_service

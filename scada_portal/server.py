@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import config
 from core.network_limits import LISTEN_BACKLOG
 from core.web_http import BaseScadaHandlerMixin, browser_safe, encode_json, load_static, prepare_response
 from core.web_workbench import ASSET_DIR as SHARED_ASSET_DIR
@@ -754,8 +755,8 @@ class PortalServer(ThreadingHTTPServer):
 
 
 def make_server(
-    host: str = "127.0.0.1",
-    port: int = 8981,
+    host: str | None = None,
+    port: int | None = None,
     *,
     workspace_root: Path | str | None = None,
     runtime_name: str | None = None,
@@ -769,6 +770,11 @@ def make_server(
     sample_interval_sec: float = 5.0,
     enable_sampler: bool = True,
 ) -> PortalServer:
+    resolved_host = config.get_host(host)
+    if port == 0 and not isinstance(port, bool):
+        resolved_port = 0
+    else:
+        resolved_port = config.get_port("portal", override=port)
     service = PortalService(
         workspace_root=workspace_root,
         runtime_name=runtime_name,
@@ -782,13 +788,22 @@ def make_server(
         sample_interval_sec=sample_interval_sec,
         enable_sampler=enable_sampler,
     )
-    return PortalServer((host, port), PortalHandler, service=service)
+    return PortalServer((resolved_host, resolved_port), PortalHandler, service=service)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="南极秦岭站综合能源 SCADA Web 门户")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8981)
+    parser.add_argument(
+        "--host",
+        default=None,
+        help=f"服务监听主机地址（未指定时读取 config.py HOST: {config.HOST}）",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=f"服务监听端口（未指定时读取 config.py PORTS['portal']: {config.get_port('portal')}）",
+    )
     parser.add_argument("--sample-interval", type=float, default=5.0, help="设备日曲线采样周期（秒）")
     add_workspace_arguments(parser)
     args = parser.parse_args(argv)
@@ -805,7 +820,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     LOG.info(
         "SCADA Portal listening on http://%s:%s (workspace=%s, scene=%s/%s)",
-        args.host,
+        server.server_address[0],
         server.server_port,
         workspace_root,
         runtime_name,

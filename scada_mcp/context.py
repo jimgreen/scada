@@ -21,6 +21,7 @@ import time
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
+import config
 from core.workspace_paths import (
     resolve_runtime_name,
     resolve_scene_name,
@@ -33,6 +34,14 @@ LOG = logging.getLogger("scada.mcp.context")
 _BREAKER_COOLDOWN_SEC = 15.0
 _GET_CACHE_TTL_SEC = 2.0
 _GET_CACHE_MAX_ENTRIES = 64
+
+
+def _default_local_service_url(service: str) -> str:
+    """根据 config.py 动态拼装本机协同服务的默认 HTTP 地址。"""
+    host = config.get_host()
+    if host in {"0.0.0.0", "::", ""}:
+        host = "127.0.0.1"
+    return f"http://{host}:{config.get_port(service)}"
 
 
 class ScadaMcpContext:
@@ -52,8 +61,8 @@ class ScadaMcpContext:
         history_db: Path | str | None = None,
         read_only: bool = False,
         allow_control: bool = False,
-        portal_url: str | None = "http://127.0.0.1:8981",
-        scdfe_d_url: str | None = "http://127.0.0.1:8980",
+        portal_url: str | None = None,
+        scdfe_d_url: str | None = None,
         direct_only: bool = False,
     ):
         self.workspace_root = resolve_workspace_root(workspace_root)
@@ -63,8 +72,14 @@ class ScadaMcpContext:
         # 若开启 read_only，则强制禁用所有控调写权限
         self.allow_control = False if self.read_only else bool(allow_control)
         self.direct_only = bool(direct_only)
-        self.portal_url = None if self.direct_only else ((portal_url or "").strip().rstrip("/") or None)
-        self.scdfe_d_url = None if self.direct_only else ((scdfe_d_url or "").strip().rstrip("/") or None)
+        if self.direct_only:
+            self.portal_url = None
+            self.scdfe_d_url = None
+        else:
+            raw_portal = _default_local_service_url("portal") if portal_url is None else portal_url
+            raw_d = _default_local_service_url("scdfe_d") if scdfe_d_url is None else scdfe_d_url
+            self.portal_url = raw_portal.strip().rstrip("/") or None
+            self.scdfe_d_url = raw_d.strip().rstrip("/") or None
 
         self._portal_kwargs = {
             "workspace_root": self.workspace_root,

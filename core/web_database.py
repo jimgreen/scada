@@ -10,6 +10,7 @@ import threading
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
+import config as _app_config
 from core.common import ApiError
 from core.workspace_paths import (
     DEFAULT_RUNTIME_NAME,
@@ -121,10 +122,18 @@ def resolve_web_database_args(role, args):
     scene_name = getattr(args, 'scene_name', None)
     explicit_context = runtime_name is not None or scene_name is not None
     default_db = default_database_path(role, root, runtime_name, scene_name)
+    service_key = 'scdfe_d' if role == 'd' else None
+    host = _app_config.get_host(getattr(args, 'host', None))
+    raw_port = getattr(args, 'port', None)
+    port = (
+        0
+        if (raw_port == 0 and not isinstance(raw_port, bool))
+        else _app_config.get_port(service_key, override=raw_port)
+    )
     preference = selection_file(
         role,
-        args.host,
-        args.port,
+        host,
+        port,
         workspace_root=root,
         runtime_name=runtime_name,
         scene_name=scene_name,

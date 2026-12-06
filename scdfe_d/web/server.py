@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import config
 from core.web_database import (
     DatabaseSelectionMixin,
     database_request,
@@ -481,14 +482,28 @@ class DeviceHTTPServer(DatabaseSelectionMixin, ThreadingHTTPServer):
             self._resources.close()
 
 
-def make_server(host="127.0.0.1", port=8980, **kwargs):
-    return DeviceHTTPServer((host, port), **kwargs)
+def make_server(host=None, port=None, **kwargs):
+    resolved_host = config.get_host(host)
+    if port == 0 and not isinstance(port, bool):
+        resolved_port = 0
+    else:
+        resolved_port = config.get_port("scdfe_d", override=port)
+    return DeviceHTTPServer((resolved_host, resolved_port), **kwargs)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="scdfe_d 设备量测 Web 服务")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8980)
+    parser.add_argument(
+        "--host",
+        default=None,
+        help=f"服务监听主机地址（未指定时读取 config.py HOST: {config.HOST}）",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=f"服务监听端口（未指定时读取 config.py PORTS['scdfe_d']: {config.get_port('scdfe_d')}）",
+    )
     parser.add_argument("--db", type=Path, default=None, help="数据库路径（相对于工作区根目录）；省略时按三参数或Web选择定位")
     add_workspace_arguments(parser)
     parser.add_argument(
@@ -517,8 +532,9 @@ def main(argv=None):
             server.store.import_model(args.model)
         if args.collect:
             server.collector.start()
+        bind_host, bind_port = server.server_address[0], server.server_port
         print(
-            f"scdfe_d WEB: http://{args.host}:{args.port}/ "
+            f"scdfe_d WEB: http://{bind_host}:{bind_port}/ "
             f"(workspace={workspace_root}, db={database})",
             flush=True,
         )

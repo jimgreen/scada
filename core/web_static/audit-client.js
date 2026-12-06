@@ -6,8 +6,26 @@
   // server later; its token must never be adopted by an already open editor.
   const databaseReady = nativeFetch('/api/database').then(r => r.ok ? r.json() : null).catch(() => null);
   window.scadaDatabaseReady = databaseReady;
-  const id = () => crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))]
-    .map(value => value.toString(16).padStart(2, '0')).join('');
+  /** 生成兼容非 HTTPS 局域网 HTTP 环境的标准 RFC4122 v4 UUID（三层兜底）。 */
+  const safeRandomUUID = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    const bytes = new Uint8Array(16);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  };
+  if (typeof window.safeRandomUUID !== 'function') {
+    window.safeRandomUUID = safeRandomUUID;
+  }
+  const id = () => safeRandomUUID();
   const tab = id();
   let gesture = {label: '页面脚本', at: 0};
   const mark = (event) => {

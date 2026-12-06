@@ -244,23 +244,27 @@ def resolve_config(
     port_override = port is not None and (not isinstance(port, str) or bool(port.strip()))
     ports_override = bool(ports)
 
+    ws_default = globals().get("WORKSPACE_ROOT", WORKSPACE)
+    rt_default = globals().get("RUNTIME_NAME", RUNTIME)
+    sc_default = globals().get("SCENE_NAME", SCENE)
+
     if ws_override:
         ws_raw: str | os.PathLike[str] = workspace  # type: ignore[assignment]
     else:
         env_ws = _read_env(f"{prefix}_WORKSPACE", f"{prefix}_WORKSPACE_ROOT") if (use_env and prefix) else None
-        ws_raw = env_ws.strip() if (env_ws is not None and env_ws.strip()) else WORKSPACE
+        ws_raw = env_ws.strip() if (env_ws is not None and env_ws.strip()) else ws_default
 
     if rt_override:
         rt_raw = runtime
     else:
         env_rt = _read_env(f"{prefix}_RUNTIME", f"{prefix}_RUNTIME_NAME") if (use_env and prefix) else None
-        rt_raw = env_rt if env_rt is not None else RUNTIME
+        rt_raw = env_rt if env_rt is not None else rt_default
 
     if sc_override:
         sc_raw = scene
     else:
         env_sc = _read_env(f"{prefix}_SCENE", f"{prefix}_SCENE_NAME") if (use_env and prefix) else None
-        sc_raw = env_sc if env_sc is not None else SCENE
+        sc_raw = env_sc if env_sc is not None else sc_default
 
     if host_override:
         host_raw: str | None = host
@@ -326,36 +330,37 @@ def get_config() -> RuntimeConfig:
 def get_workspace(override: str | os.PathLike[str] | None = None) -> Path:
     if override is not None and os.fspath(override).strip():
         return _resolve_workspace_path(override)
-    return get_config().workspace
+    return resolve_config().workspace if not get_config().path_overridden else get_config().workspace
 
 
 def get_runtime(override: str | os.PathLike[str] | None = None) -> str:
     if override is not None:
         return normalize_subpath(override, field_name="runtime")
-    return get_config().runtime
+    return resolve_config().runtime if not get_config().path_overridden else get_config().runtime
 
 
 def get_scene(override: str | os.PathLike[str] | None = None) -> str:
     if override is not None:
         return normalize_subpath(override, field_name="scene")
-    return get_config().scene
+    return resolve_config().scene if not get_config().path_overridden else get_config().scene
 
 
 def get_host(override: str | None = None) -> str:
     if override is not None and str(override).strip():
         return normalize_host(override, default=HOST)
-    return get_config().host
+    return resolve_config().host if not get_config().overridden else get_config().host
 
 
 def get_port(service: str | None = None, *, override: int | str | None = None) -> int:
-    base_port = get_config().get_port(service)
+    base_cfg = resolve_config(service=service) if not get_config().overridden else get_config()
+    base_port = base_cfg.get_port(service)
     if override is not None and (not isinstance(override, str) or override.strip()):
         return normalize_port(override, default=base_port)
     return base_port
 
 
 def get_ports() -> dict[str, int]:
-    return get_config().ports_dict
+    return resolve_config().ports_dict if not get_config().overridden else get_config().ports_dict
 
 
 def get_scene_dir(
@@ -364,12 +369,12 @@ def get_scene_dir(
     scene: str | os.PathLike[str] | None = None,
 ) -> Path:
     if workspace is None and runtime is None and scene is None:
-        return get_config().scene_dir
+        return resolve_config().scene_dir if not get_config().path_overridden else get_config().scene_dir
     current = get_config()
     return RuntimeConfig(
-        workspace=get_workspace(workspace) if workspace is not None else current.workspace,
-        runtime=get_runtime(runtime) if runtime is not None else current.runtime,
-        scene=get_scene(scene) if scene is not None else current.scene,
+        workspace=get_workspace(workspace),
+        runtime=get_runtime(runtime),
+        scene=get_scene(scene),
         host=current.host,
         port=current.port,
         ports=current.ports,
@@ -456,10 +461,19 @@ def add_config_arguments(
 
 
 def apply_cli_config(args: argparse.Namespace, *, service: str | None = None) -> RuntimeConfig:
+    ws = getattr(args, "workspace", None)
+    if ws is None:
+        ws = getattr(args, "workspace_root", None)
+    rt = getattr(args, "runtime", None)
+    if rt is None:
+        rt = getattr(args, "runtime_name", None)
+    sc = getattr(args, "scene", None)
+    if sc is None:
+        sc = getattr(args, "scene_name", None)
     return configure(
-        workspace=getattr(args, "workspace", None),
-        runtime=getattr(args, "runtime", None),
-        scene=getattr(args, "scene", None),
+        workspace=ws,
+        runtime=rt,
+        scene=sc,
         host=getattr(args, "host", None),
         port=getattr(args, "port", None),
         service=service,

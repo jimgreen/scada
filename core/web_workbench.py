@@ -3,6 +3,8 @@ from html import escape
 from pathlib import Path
 import re
 
+import config
+
 ASSET_DIR = Path(__file__).with_name("web_static")
 ASSETS = {"workbench.css": "text/css; charset=utf-8",
           "ui-theme.css": "text/css; charset=utf-8",
@@ -154,9 +156,13 @@ def render_workbench(data: bytes, module: str, filename: str) -> bytes:
     if module in ("s", "c"):
         api_link = '<a href="/api-docs">接口文档 ↗</a>'
     elif module == "d":
+        portal_host = config.get_host()
+        if portal_host in {"0.0.0.0", "::", ""}:
+            portal_host = "127.0.0.1"
+        portal_base = f"http://{portal_host}:{config.get_port('portal')}"
         api_link = (
-            '<a id="jump-portal-link" href="http://127.0.0.1:8981/" target="_blank" rel="noopener">监控门户 ↗</a>'
-            '<a id="jump-manual-link" href="http://127.0.0.1:8981/manual" target="_blank" rel="noopener">软件说明书 ↗</a>'
+            f'<a id="jump-portal-link" href="{portal_base}/" target="_blank" rel="noopener">监控门户 ↗</a>'
+            f'<a id="jump-manual-link" href="{portal_base}/manual" target="_blank" rel="noopener">软件说明书 ↗</a>'
         )
     else:
         api_link = ""

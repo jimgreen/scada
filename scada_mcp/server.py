@@ -18,6 +18,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import config
 from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_mcp import SERVER_NAME, __version__
 from scada_mcp.context import ScadaMcpContext
@@ -53,8 +54,8 @@ def build_mcp_server(
     history_db: Path | str | None = None,
     read_only: bool = False,
     allow_control: bool = False,
-    portal_url: str | None = "http://127.0.0.1:8981",
-    scdfe_d_url: str | None = "http://127.0.0.1:8980",
+    portal_url: str | None = None,
+    scdfe_d_url: str | None = None,
     direct_only: bool = False,
 ) -> tuple[McpServer, ScadaMcpContext]:
     """构建完整装配好 Tools / Resources / Prompts 的 MCP 服务端与业务上下文。"""
@@ -91,15 +92,32 @@ def main(argv: list[str] | None = None) -> int:
         "--transport",
         choices=("stdio", "http"),
         default="stdio",
-        help="传输方式：stdio（默认，供本地 AI 客户端调用）或 http（Streamable HTTP，默认 8982）",
+        help=f"传输方式：stdio（默认，供本地 AI 客户端调用）或 http（Streamable HTTP，默认 config.py PORTS['mcp']: {config.get_port('mcp')}）",
     )
-    parser.add_argument("--host", default="127.0.0.1", help="HTTP 模式监听地址（默认 127.0.0.1）")
-    parser.add_argument("--port", type=int, default=8982, help="HTTP 模式监听端口（默认 8982）")
+    parser.add_argument(
+        "--host",
+        default=None,
+        help=f"HTTP 模式监听地址（未指定时读取 config.py HOST: {config.HOST}）",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=f"HTTP 模式监听端口（未指定时读取 config.py PORTS['mcp']: {config.get_port('mcp')}）",
+    )
     parser.add_argument("--auth-token", default="", help="HTTP 模式可选 Bearer 鉴权令牌")
     parser.add_argument("--read-only", action="store_true", help="全局只读模式：禁止一切写操作（告警确认、挂牌、气象修改、归档、控调）")
     parser.add_argument("--allow-control", action="store_true", help="允许高危控调、改限与采集器写操作（仍强制要求 confirm=true）")
-    parser.add_argument("--portal-url", default="http://127.0.0.1:8981", help="运行中的 scada_portal HTTP 地址（用于复用缓存与推送 SSE）")
-    parser.add_argument("--scdfe-d-url", default="http://127.0.0.1:8980", help="运行中的 scdfe_d HTTP 地址（用于采集器运行态控制）")
+    parser.add_argument(
+        "--portal-url",
+        default=None,
+        help=f"运行中的 scada_portal HTTP 地址（未指定时自动取 config.py portal 端口 {config.get_port('portal')}）",
+    )
+    parser.add_argument(
+        "--scdfe-d-url",
+        default=None,
+        help=f"运行中的 scdfe_d HTTP 地址（未指定时自动取 config.py scdfe_d 端口 {config.get_port('scdfe_d')}）",
+    )
     parser.add_argument("--direct-only", action="store_true", help="禁用 HTTP 桥接，仅直连本地 SQLite 工作区")
     parser.add_argument("--log-level", default="WARNING", choices=("DEBUG", "INFO", "WARNING", "ERROR"), help="日志级别（严格输出到 stderr）")
     add_workspace_arguments(parser)
@@ -137,10 +155,11 @@ def main(argv: list[str] | None = None) -> int:
         ctx=ctx,
         auth_token=args.auth_token or None,
     )
+    bind_host = server.server_address[0]
     sys.stderr.write(
-        f"SCADA MCP Streamable HTTP listening on http://{args.host}:{server.server_port}/mcp "
+        f"SCADA MCP Streamable HTTP listening on http://{bind_host}:{server.server_port}/mcp "
         f"(workspace={ctx.workspace_root}, scene={ctx.runtime_name}/{ctx.scene_name}, "
-        f"health=http://{args.host}:{server.server_port}/health, "
+        f"health=http://{bind_host}:{server.server_port}/health, "
         f"tools={mcp.summary['tools_count']}, resources={mcp.summary['resources_count']}, "
         f"prompts={mcp.summary['prompts_count']}, read_only={ctx.read_only}, allow_control={ctx.allow_control})\n"
     )

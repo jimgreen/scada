@@ -19,6 +19,7 @@ import time
 from urllib.parse import urlsplit
 import uuid
 
+import config
 from core.network_limits import LISTEN_BACKLOG
 from core.web_http import browser_safe
 from scada_mcp.context import ScadaMcpContext
@@ -277,11 +278,16 @@ class McpHttpServer(ThreadingHTTPServer):
 
 
 def make_http_server(
-    host: str,
-    port: int,
+    host: str | None = None,
+    port: int | None = None,
     *,
     mcp: McpServer,
     ctx: ScadaMcpContext,
     auth_token: str | None = None,
 ) -> McpHttpServer:
-    return McpHttpServer((host, port), mcp=mcp, ctx=ctx, auth_token=auth_token)
+    resolved_host = config.get_host(host)
+    if port == 0 and not isinstance(port, bool):
+        resolved_port = 0
+    else:
+        resolved_port = config.get_port("mcp", override=port)
+    return McpHttpServer((resolved_host, resolved_port), mcp=mcp, ctx=ctx, auth_token=auth_token)

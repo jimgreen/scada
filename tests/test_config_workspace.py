@@ -35,26 +35,183 @@ class ConfigWorkspaceTests(unittest.TestCase):
 
     def _clean_env(self) -> dict[str, str]:
         env = dict(os.environ)
-        env.pop(ENV_WORKSPACE_ROOT, None)
-        env.pop(ENV_RUNTIME_NAME, None)
-        env.pop(ENV_SCENE_NAME, None)
+        for key in (
+            ENV_WORKSPACE_ROOT,
+            ENV_RUNTIME_NAME,
+            ENV_SCENE_NAME,
+            "SCDFE_WORKSPACE",
+            "SCDFE_RUNTIME",
+            "SCDFE_SCENE",
+            "SCDFE_HOST",
+            "SCDFE_PORT",
+            "SCDFE_SCDFE_D_PORT",
+            "SCDFE_PORTAL_PORT",
+            "SCDFE_MCP_PORT",
+        ):
+            env.pop(key, None)
         return env
+
+    def tearDown(self):
+        config.reset_config()
 
     def test_config_dynamic_aliases_and_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             custom_ws = Path(tmp) / "ws_alias"
+            # 1. 修改统一主常量 WORKSPACE / RUNTIME / SCENE，旧别名 WORKSPACE_ROOT / RUNTIME_NAME / SCENE_NAME 动态跟随
             with (
-                mock.patch.object(config, "WORKSPACE_ROOT", custom_ws),
-                mock.patch.object(config, "RUNTIME_NAME", "simulation"),
-                mock.patch.object(config, "SCENE_NAME", "antarctica"),
+                mock.patch.dict(os.environ, self._clean_env(), clear=True),
+                mock.patch.object(config, "WORKSPACE", str(custom_ws)),
+                mock.patch.object(config, "RUNTIME", "simulation"),
+                mock.patch.object(config, "SCENE", "antarctica"),
             ):
-                self.assertEqual(config.WORKSPACE, custom_ws)
-                self.assertEqual(config.RUNTIME, "simulation")
-                self.assertEqual(config.SCENE, "antarctica")
+                self.assertEqual(config.WORKSPACE_ROOT, custom_ws.resolve())
+                self.assertEqual(config.RUNTIME_NAME, "simulation")
+                self.assertEqual(config.SCENE_NAME, "antarctica")
+                self.assertEqual(config.get_workspace(), custom_ws.resolve())
+                self.assertEqual(config.get_runtime(), "simulation")
+                self.assertEqual(config.get_scene(), "antarctica")
                 snap = config.get_workspace_config()
                 self.assertEqual(snap["workspace_root"], custom_ws.resolve())
                 self.assertEqual(snap["runtime_name"], "simulation")
                 self.assertEqual(snap["scene_name"], "antarctica")
+
+            # 2. 旧测试方式 patch WORKSPACE_ROOT / RUNTIME_NAME / SCENE_NAME 同样向后兼容
+            with (
+                mock.patch.dict(os.environ, self._clean_env(), clear=True),
+                mock.patch.object(config, "WORKSPACE_ROOT", custom_ws),
+                mock.patch.object(config, "RUNTIME_NAME", "sim_old"),
+                mock.patch.object(config, "SCENE_NAME", "scene_old"),
+            ):
+                self.assertEqual(config.get_workspace(), custom_ws.resolve())
+                self.assertEqual(config.get_runtime(), "sim_old")
+                self.assertEqual(config.get_scene(), "scene_old")
+                snap = config.get_workspace_config()
+                self.assertEqual(snap["workspace_root"], custom_ws.resolve())
+                self.assertEqual(snap["runtime_name"], "sim_old")
+                self.assertEqual(snap["scene_name"], "scene_old")
+
+    def test_dynamic_getters_reflect_constants_env_and_configure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_const = Path(tmp) / "ws_const"
+            ws_env = Path(tmp) / "ws_env"
+            ws_cfg = Path(tmp) / "ws_cfg"
+            config.reset_config()
+
+            # 1. 未 configure 锁定时，动态读取修改后的模块常量
+            with (
+                mock.patch.dict(os.environ, self._clean_env(), clear=True),
+                mock.patch.object(config, "WORKSPACE", str(ws_const)),
+                mock.patch.object(config, "RUNTIME", "rt_dyn"),
+                mock.patch.object(config, "SCENE", "sc_dyn"),
+                mock.patch.object(config, "HOST", "0.0.0.0"),
+                mock.patch.object(config, "PORTS", {"scdfe_d": 18980, "portal": 18981, "mcp": 18982}),
+            ):
+                self.assertEqual(config.get_workspace(), ws_const.resolve())
+                self.assertEqual(config.get_runtime(), "rt_dyn")
+                self.assertEqual(config.get_scene(), "sc_dyn")
+                self.assertEqual(config.get_host(), "0.0.0.0")
+                self.assertEqual(config.get_port("scdfe_d"), 18980)
+                self.assertEqual(config.get_port("portal"), 18981)
+                self.assertEqual(config.get_port("mcp"), 18982)
+                self.assertEqual(config.get_ports(), {"scdfe_d": 18980, "portal": 18981, "mcp": 18982})
+
+            # 2. 未锁定时，环境变量优先级高于模块常量
+            env_vars = self._clean_env()
+            env_vars.update(
+                {
+                    "SCDFE_WORKSPACE": str(ws_env),
+                    "SCDFE_RUNTIME": "rt_env",
+                    "SCDFE_SCENE": "sc_env",
+                    "SCDFE_HOST": "192.168.10.20",
+                    "SCDFE_SCDFE_D_PORT": "28980",
+                    "SCDFE_PORTAL_PORT": "28981",
+                    "SCDFE_MCP_PORT": "28982",
+                }
+            )
+            with mock.patch.dict(os.environ, env_vars, clear=True):
+                self.assertEqual(config.get_workspace(), ws_env.resolve())
+                self.assertEqual(config.get_runtime(), "rt_env")
+                self.assertEqual(config.get_scene(), "sc_env")
+                self.assertEqual(config.get_host(), "192.168.10.20")
+                self.assertEqual(config.get_port("scdfe_d"), 28980)
+                self.assertEqual(config.get_port("portal"), 28981)
+                self.assertEqual(config.get_port("mcp"), 28982)
+
+            # 3. configure 显式锁定后，getter 尊重锁定值；reset_config 后恢复动态读取
+            config.configure(
+                workspace=ws_cfg,
+                runtime="rt_locked",
+                scene="sc_locked",
+                host="127.0.0.1",
+                ports={"scdfe_d": 38980, "portal": 38981, "mcp": 38982},
+            )
+            try:
+                self.assertEqual(config.get_workspace(), ws_cfg.resolve())
+                self.assertEqual(config.get_runtime(), "rt_locked")
+                self.assertEqual(config.get_scene(), "sc_locked")
+                self.assertEqual(config.get_host(), "127.0.0.1")
+                self.assertEqual(config.get_port("scdfe_d"), 38980)
+                self.assertEqual(config.get_port("portal"), 38981)
+                self.assertEqual(config.get_port("mcp"), 38982)
+            finally:
+                config.reset_config()
+
+    def test_server_factories_respect_config_and_port_zero(self):
+        from scada_mcp.transport_http import make_http_server
+        from scada_portal.server import make_server as make_portal_server
+        from scdfe_d.web.server import make_server as make_d_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "ws_srv"
+            d_db = ws / "realtime" / "qinling" / "sqldb" / "scada" / "scdfe_d.db"
+            d_db.parent.mkdir(parents=True, exist_ok=True)
+            with (
+                mock.patch.dict(os.environ, self._clean_env(), clear=True),
+                mock.patch.object(config, "HOST", "0.0.0.0"),
+                mock.patch.object(config, "PORTS", {"scdfe_d": 18980, "portal": 18981, "mcp": 18982}),
+            ):
+                # 1. MCP 上下文自动从 config.py 推导默认协同地址（0.0.0.0 自动转为 127.0.0.1）
+                ctx_auto = ScadaMcpContext(workspace_root=ws, runtime_name="realtime", scene_name="qinling")
+                try:
+                    self.assertEqual(ctx_auto.portal_url, "http://127.0.0.1:18981")
+                    self.assertEqual(ctx_auto.scdfe_d_url, "http://127.0.0.1:18980")
+                finally:
+                    ctx_auto.close()
+
+            # 2. port=0 必须在三个服务工厂中全部原样保留，由操作系统分配空闲端口
+            with mock.patch.dict(os.environ, self._clean_env(), clear=True):
+                d_srv = make_d_server(port=0, db_path=d_db, workspace_root=ws)
+                try:
+                    self.assertEqual(d_srv.server_address[0], config.get_host())
+                    self.assertGreater(d_srv.server_port, 0)
+                finally:
+                    d_srv.server_close()
+
+                p_srv = make_portal_server(
+                    port=0,
+                    workspace_root=ws,
+                    runtime_name="realtime",
+                    scene_name="qinling",
+                    enable_sampler=False,
+                )
+                try:
+                    self.assertEqual(p_srv.server_address[0], config.get_host())
+                    self.assertGreater(p_srv.server_port, 0)
+                finally:
+                    p_srv.server_close()
+
+                mcp, ctx = build_mcp_server(
+                    workspace_root=ws,
+                    runtime_name="realtime",
+                    scene_name="qinling",
+                    direct_only=True,
+                )
+                m_srv = make_http_server(port=0, mcp=mcp, ctx=ctx)
+                try:
+                    self.assertEqual(m_srv.server_address[0], config.get_host())
+                    self.assertGreater(m_srv.server_port, 0)
+                finally:
+                    m_srv.server_close()
 
     def test_precedence_cli_over_env_over_config(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -62,27 +62,35 @@ def validate_segment(value: str, label: str) -> str:
 
 
 def resolve_workspace_root(workspace_root: str | Path | None = None) -> Path:
-    """解析工作区根目录，优先级：显式参数 > 环境变量 > config.py 配置值。"""
-    raw = workspace_root
-    if raw is None:
-        env_value = os.environ.get(ENV_WORKSPACE_ROOT, "").strip()
-        raw = Path(env_value) if env_value else Path(_app_config.WORKSPACE_ROOT)
-    return Path(raw).resolve()
+    """解析工作区根目录，优先级：显式参数 > configure/环境变量 > config.py 配置值。"""
+    if workspace_root is not None:
+        return Path(workspace_root).resolve()
+    return _app_config.get_workspace().resolve()
 
 
 def resolve_runtime_name(runtime_name: str | None = None) -> str:
-    """解析运行态名称，优先级：显式参数 > 环境变量 > config.py 配置值。"""
+    """解析运行态名称，优先级：显式参数 > configure/环境变量 > config.py 配置值。"""
     if runtime_name is not None:
         return validate_segment(runtime_name, "运行态名称")
-    env_value = os.environ.get(ENV_RUNTIME_NAME, "").strip()
+    if _app_config.get_config().path_overridden:
+        return validate_segment(_app_config.get_runtime(), "运行态名称")
+    env_value = (
+        os.environ.get("SCDFE_RUNTIME", "").strip()
+        or os.environ.get(ENV_RUNTIME_NAME, "").strip()
+    )
     return validate_segment(env_value or str(_app_config.RUNTIME_NAME), "运行态名称")
 
 
 def resolve_scene_name(scene_name: str | None = None) -> str:
-    """解析场景名称，优先级：显式参数 > 环境变量 > config.py 配置值。"""
+    """解析场景名称，优先级：显式参数 > configure/环境变量 > config.py 配置值。"""
     if scene_name is not None:
         return validate_segment(scene_name, "场景名称")
-    env_value = os.environ.get(ENV_SCENE_NAME, "").strip()
+    if _app_config.get_config().path_overridden:
+        return validate_segment(_app_config.get_scene(), "场景名称")
+    env_value = (
+        os.environ.get("SCDFE_SCENE", "").strip()
+        or os.environ.get(ENV_SCENE_NAME, "").strip()
+    )
     return validate_segment(env_value or str(_app_config.SCENE_NAME), "场景名称")
 
 

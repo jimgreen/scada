@@ -18,14 +18,73 @@
   const PREF_KEY = "scada.ai.ui.v2";
   const CLIENT_ID_KEY = "scada.ai.client.id.v1";
 
+  /** 生成兼容非 HTTPS 局域网 HTTP 环境的标准 RFC4122 v4 UUID（三层兜底）。 */
+  function safeRandomUUID() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    const bytes = new Uint8Array(16);
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  /** 兼容非 HTTPS 局域网 HTTP 与模态 dialog（Top Layer）的统一剪贴板写入。 */
+  async function safeCopyText(value) {
+    const text = String(value == null ? "" : value);
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch {
+        /* 非安全上下文或剪贴板权限受限时回退至同步选区复制 */
+      }
+    }
+    const openDialogs = document.querySelectorAll("dialog[open]");
+    const host = openDialogs.length ? openDialogs[openDialogs.length - 1] : document.body;
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "0";
+    textarea.style.left = "-9999px";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    host.append(textarea);
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    let copied = false;
+    const onCopy = (event) => {
+      if (event.clipboardData) {
+        event.clipboardData.setData("text/plain", text);
+        event.preventDefault();
+        copied = true;
+      }
+    };
+    document.addEventListener("copy", onCopy);
+    try {
+      copied = document.execCommand("copy") || copied;
+    } catch {
+      /* 忽略同步复制异常 */
+    }
+    document.removeEventListener("copy", onCopy);
+    textarea.remove();
+    if (!copied) {
+      throw new Error("浏览器拒绝访问剪贴板，请使用 Ctrl+C 复制");
+    }
+  }
+
   function getClientId() {
     try {
       let cid = localStorage.getItem(CLIENT_ID_KEY);
       if (cid && /^[A-Za-z0-9._-]{8,64}$/.test(cid)) return cid;
-      const rand =
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID().replace(/-/g, "").slice(0, 20)
-          : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      const rand = safeRandomUUID().replace(/-/g, "").slice(0, 20);
       cid = `u_${rand}`;
       localStorage.setItem(CLIENT_ID_KEY, cid);
       return cid;
@@ -1381,7 +1440,7 @@ ${renderMarkdown(item.content || "")}
         const txt = bubble?.querySelector(".ai-md-body")?.innerText || "";
         if (!txt) return;
         try {
-          await navigator.clipboard.writeText(txt);
+          await safeCopyText(txt);
           btn.textContent = tr("已复制");
           setTimeout(() => { btn.textContent = tr("复制"); }, 1200);
         } catch {
