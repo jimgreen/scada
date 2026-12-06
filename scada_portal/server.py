@@ -16,10 +16,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.network_limits import LISTEN_BACKLOG
-from core.web_database import DEFAULT_WORKSPACE_ROOT
 from core.web_http import BaseScadaHandlerMixin, browser_safe, encode_json, load_static, prepare_response
 from core.web_workbench import ASSET_DIR as SHARED_ASSET_DIR
-from core.workspace_paths import add_workspace_arguments
+from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_portal.service import PortalService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -758,9 +757,9 @@ def make_server(
     host: str = "127.0.0.1",
     port: int = 8981,
     *,
-    workspace_root: Path | str = DEFAULT_WORKSPACE_ROOT,
-    runtime_name: str = "realtime",
-    scene_name: str = "qinling",
+    workspace_root: Path | str | None = None,
+    runtime_name: str | None = None,
+    scene_name: str | None = None,
     c_db: Path | str | None = None,
     d_db: Path | str | None = None,
     model_db: Path | str | None = None,
@@ -793,17 +792,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample-interval", type=float, default=5.0, help="设备日曲线采样周期（秒）")
     add_workspace_arguments(parser)
     args = parser.parse_args(argv)
+    workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     server = make_server(
         args.host,
         args.port,
-        workspace_root=args.workspace_root or DEFAULT_WORKSPACE_ROOT,
-        runtime_name=args.runtime_name or "realtime",
-        scene_name=args.scene_name or "qinling",
+        workspace_root=workspace_root,
+        runtime_name=runtime_name,
+        scene_name=scene_name,
         sample_interval_sec=args.sample_interval,
     )
-    LOG.info("SCADA Portal listening on http://%s:%s (scene=%s/%s)", args.host, server.server_port, args.runtime_name, args.scene_name)
+    LOG.info(
+        "SCADA Portal listening on http://%s:%s (workspace=%s, scene=%s/%s)",
+        args.host,
+        server.server_port,
+        workspace_root,
+        runtime_name,
+        scene_name,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

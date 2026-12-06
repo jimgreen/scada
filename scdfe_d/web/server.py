@@ -5,12 +5,15 @@ import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sqlite3
+import sys
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from core.web_database import (
     DatabaseSelectionMixin,
-    DEFAULT_WORKSPACE_ROOT,
     database_request,
     handle_database,
     resolve_web_database_args,
@@ -514,7 +517,11 @@ def main(argv=None):
             server.store.import_model(args.model)
         if args.collect:
             server.collector.start()
-        print(f"scdfe_d WEB: http://{args.host}:{args.port}/", flush=True)
+        print(
+            f"scdfe_d WEB: http://{args.host}:{args.port}/ "
+            f"(workspace={workspace_root}, db={database})",
+            flush=True,
+        )
         server.serve_forever()
     except KeyboardInterrupt:
         pass

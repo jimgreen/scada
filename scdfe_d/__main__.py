@@ -3,12 +3,16 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 import time
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.workspace_paths import (
     add_workspace_arguments,
     default_database_path,
-    resolve_workspace_root,
+    resolve_workspace_args,
 )
 from scdfe_d.service import Collector, DeviceStore, drop_legacy_tables
 
@@ -28,9 +32,9 @@ def main(argv=None):
         "--drop-legacy", action="store_true", help="清理旧版冗余量测表及绑定触发器后退出"
     )
     args = parser.parse_args(argv)
-    workspace_root = resolve_workspace_root(args.workspace_root)
+    workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
     if args.db is None:
-        db_path = default_database_path("d", workspace_root, args.runtime_name, args.scene_name)
+        db_path = default_database_path("d", workspace_root, runtime_name, scene_name)
     else:
         db_path = args.db if args.db.is_absolute() else workspace_root / args.db
     if args.drop_legacy:

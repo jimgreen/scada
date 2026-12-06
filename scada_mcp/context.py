@@ -21,7 +21,11 @@ import time
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
-from core.web_database import DEFAULT_WORKSPACE_ROOT
+from core.workspace_paths import (
+    resolve_runtime_name,
+    resolve_scene_name,
+    resolve_workspace_root,
+)
 from scada_portal.service import PortalService
 from scdfe_d.service import DeviceStore
 
@@ -37,9 +41,9 @@ class ScadaMcpContext:
     def __init__(
         self,
         *,
-        workspace_root: Path | str = DEFAULT_WORKSPACE_ROOT,
-        runtime_name: str = "realtime",
-        scene_name: str = "qinling",
+        workspace_root: Path | str | None = None,
+        runtime_name: str | None = None,
+        scene_name: str | None = None,
         c_db: Path | str | None = None,
         d_db: Path | str | None = None,
         model_db: Path | str | None = None,
@@ -52,9 +56,9 @@ class ScadaMcpContext:
         scdfe_d_url: str | None = "http://127.0.0.1:8980",
         direct_only: bool = False,
     ):
-        self.workspace_root = Path(workspace_root).resolve()
-        self.runtime_name = str(runtime_name or "realtime")
-        self.scene_name = str(scene_name or "qinling")
+        self.workspace_root = resolve_workspace_root(workspace_root)
+        self.runtime_name = resolve_runtime_name(runtime_name)
+        self.scene_name = resolve_scene_name(scene_name)
         self.read_only = bool(read_only)
         # 若开启 read_only，则强制禁用所有控调写权限
         self.allow_control = False if self.read_only else bool(allow_control)

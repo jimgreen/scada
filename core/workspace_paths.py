@@ -4,9 +4,9 @@
     <workspace_root>/<runtime_name>/<scene_name>/sqldb/scada/<role_db>.db
 
 其中：
-- ``workspace_root``：工作区根目录（默认 ``D:\\codex\\workspace``，环境变量 ``SCDFE_WORKSPACE_ROOT``）
-- ``runtime_name``：运行态名称，如 ``realtime`` / ``simulation``（默认 ``realtime``，环境变量 ``SCDFE_RUNTIME_NAME``）
-- ``scene_name``：场景名称，如 ``qinling``（默认 ``qinling``，环境变量 ``SCDFE_SCENE_NAME``）
+- ``workspace_root``：工作区根目录（环境变量 ``SCDFE_WORKSPACE_ROOT``，默认取 ``config.py``）
+- ``runtime_name``：运行态名称，如 ``realtime`` / ``simulation``（环境变量 ``SCDFE_RUNTIME_NAME``，默认取 ``config.py``）
+- ``scene_name``：场景名称，如 ``qinling``（环境变量 ``SCDFE_SCENE_NAME``，默认取 ``config.py``）
 """
 from __future__ import annotations
 
@@ -14,14 +14,20 @@ import argparse
 import os
 from pathlib import Path
 import stat
-
+import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import config as _app_config
+
 LEGACY_REPO_DB_DIR = REPO_ROOT / "db"
 
-DEFAULT_WORKSPACE_ROOT = Path(__file__).resolve().parents[2] / "workspace"
-DEFAULT_RUNTIME_NAME = "realtime"
-DEFAULT_SCENE_NAME = "qinling"
+# 向后兼容的默认常量（统一源自根目录 config.py，不再在此处硬编码）
+DEFAULT_WORKSPACE_ROOT = Path(_app_config.WORKSPACE_ROOT).resolve()
+DEFAULT_RUNTIME_NAME = str(_app_config.RUNTIME_NAME)
+DEFAULT_SCENE_NAME = str(_app_config.SCENE_NAME)
 SQLDB_RELATIVE_PARTS = ("sqldb", "scada")
 
 ENV_WORKSPACE_ROOT = "SCDFE_WORKSPACE_ROOT"
@@ -56,28 +62,40 @@ def validate_segment(value: str, label: str) -> str:
 
 
 def resolve_workspace_root(workspace_root: str | Path | None = None) -> Path:
-    """解析工作区根目录，优先级：显式参数 > 环境变量 > 默认值。"""
+    """解析工作区根目录，优先级：显式参数 > 环境变量 > config.py 配置值。"""
     raw = workspace_root
     if raw is None:
         env_value = os.environ.get(ENV_WORKSPACE_ROOT, "").strip()
-        raw = Path(env_value) if env_value else DEFAULT_WORKSPACE_ROOT
+        raw = Path(env_value) if env_value else Path(_app_config.WORKSPACE_ROOT)
     return Path(raw).resolve()
 
 
 def resolve_runtime_name(runtime_name: str | None = None) -> str:
-    """解析运行态名称，优先级：显式参数 > 环境变量 > 默认值。"""
+    """解析运行态名称，优先级：显式参数 > 环境变量 > config.py 配置值。"""
     if runtime_name is not None:
         return validate_segment(runtime_name, "运行态名称")
     env_value = os.environ.get(ENV_RUNTIME_NAME, "").strip()
-    return validate_segment(env_value or DEFAULT_RUNTIME_NAME, "运行态名称")
+    return validate_segment(env_value or str(_app_config.RUNTIME_NAME), "运行态名称")
 
 
 def resolve_scene_name(scene_name: str | None = None) -> str:
-    """解析场景名称，优先级：显式参数 > 环境变量 > 默认值。"""
+    """解析场景名称，优先级：显式参数 > 环境变量 > config.py 配置值。"""
     if scene_name is not None:
         return validate_segment(scene_name, "场景名称")
     env_value = os.environ.get(ENV_SCENE_NAME, "").strip()
-    return validate_segment(env_value or DEFAULT_SCENE_NAME, "场景名称")
+    return validate_segment(env_value or str(_app_config.SCENE_NAME), "场景名称")
+
+
+def resolve_workspace_args(args: argparse.Namespace) -> tuple[Path, str, str]:
+    """统一从 CLI Namespace 解析 `(workspace_root, runtime_name, scene_name)`。
+
+    命令行有指定值时采用指定值，未指定时自动回落至环境变量或 `config.py` 配置值。
+    """
+    return (
+        resolve_workspace_root(getattr(args, "workspace_root", None)),
+        resolve_runtime_name(getattr(args, "runtime_name", None)),
+        resolve_scene_name(getattr(args, "scene_name", None)),
+    )
 
 
 def database_directory(
@@ -131,23 +149,25 @@ def add_workspace_arguments(parser: argparse.ArgumentParser) -> None:
     """为 CLI / Web 解析器统一注册工作区根目录、运行态名称、场景名称三个参数。"""
     parser.add_argument(
         "--workspace-root",
+        "--workspace",
+        dest="workspace_root",
         type=Path,
         default=None,
-        help=f"工作区根目录（环境变量 {ENV_WORKSPACE_ROOT}，默认 {DEFAULT_WORKSPACE_ROOT}）",
+        help=f"工作区根目录（环境变量 {ENV_WORKSPACE_ROOT}，默认取 config.py: {_app_config.WORKSPACE_ROOT}）",
     )
     parser.add_argument(
         "--runtime-name",
         "--runtime",
         dest="runtime_name",
         default=None,
-        help=f"运行态名称，如 realtime/simulation（环境变量 {ENV_RUNTIME_NAME}，默认 {DEFAULT_RUNTIME_NAME}）",
+        help=f"运行态名称，如 realtime/simulation（环境变量 {ENV_RUNTIME_NAME}，默认取 config.py: {_app_config.RUNTIME_NAME}）",
     )
     parser.add_argument(
         "--scene-name",
         "--scene",
         dest="scene_name",
         default=None,
-        help=f"场景名称，如 qinling（环境变量 {ENV_SCENE_NAME}，默认 {DEFAULT_SCENE_NAME}）",
+        help=f"场景名称（环境变量 {ENV_SCENE_NAME}，默认取 config.py: {_app_config.SCENE_NAME}）",
     )
 
 

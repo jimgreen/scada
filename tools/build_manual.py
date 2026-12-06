@@ -7,13 +7,19 @@
 """
 from __future__ import annotations
 
+import argparse
 import base64
 from datetime import datetime
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 DOCS_DIR = ROOT / "docs"
 SHOTS_DIR = DOCS_DIR / "manual_shots"
 HTML_PATH = DOCS_DIR / "scada_software_manual.html"
@@ -1924,7 +1930,13 @@ def compile_pdf(html_path: Path, pdf_path: Path) -> None:
         raise RuntimeError(f"PDF 编译失败 (code={proc.returncode}): {proc.stderr or proc.stdout}")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="南极秦岭站 SCADA 软件说明书构建工具")
+    add_workspace_arguments(parser)
+    args = parser.parse_args(argv)
+    workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
+    print(f"[INFO] 当前目标配置: workspace={workspace_root}, scene={runtime_name}/{scene_name}")
+
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     html_text = build_manual_html()
     HTML_PATH.write_text(html_text, encoding="utf-8")

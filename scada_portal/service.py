@@ -23,7 +23,11 @@ LOG = logging.getLogger("scada.portal.service")
 from core.log_paths import log_entries, packet_log_directory
 from core.scdfe_control import InstanceLock, LOG_LEVEL_CODES, LOG_PATTERN, log_directory
 from core.scdfe_logger import ScdfeLogger
-from core.web_database import DEFAULT_WORKSPACE_ROOT
+from core.workspace_paths import (
+    resolve_runtime_name,
+    resolve_scene_name,
+    resolve_workspace_root,
+)
 from core.log_query import LOG_PATTERNS, search_logs
 from core.rtdb_schema import sync_embedded_schema
 from core.common import CHANNEL_PARAMETER_TABLES, KIND_TABLES
@@ -380,9 +384,9 @@ class PortalService:
     def __init__(
         self,
         *,
-        workspace_root: Path | str = DEFAULT_WORKSPACE_ROOT,
-        runtime_name: str = "realtime",
-        scene_name: str = "qinling",
+        workspace_root: Path | str | None = None,
+        runtime_name: str | None = None,
+        scene_name: str | None = None,
         c_db: Path | str | None = None,
         d_db: Path | str | None = None,
         model_db: Path | str | None = None,
@@ -393,10 +397,10 @@ class PortalService:
         enable_sampler: bool = True,
         skip_history_init: bool = False,
     ) -> None:
-        self.workspace_root = Path(workspace_root).resolve()
-        self.runtime_name = runtime_name
-        self.scene_name = scene_name
-        scene_dir = self.workspace_root / runtime_name / scene_name
+        self.workspace_root = resolve_workspace_root(workspace_root)
+        self.runtime_name = resolve_runtime_name(runtime_name)
+        self.scene_name = resolve_scene_name(scene_name)
+        scene_dir = self.workspace_root / self.runtime_name / self.scene_name
         sqldb_dir = scene_dir / "sqldb" / "scada"
         fes_sqldb_dir = scene_dir / "sqldb" / "fes"
         model_sqldb_dir = scene_dir / "sqldb" / "model"
@@ -418,7 +422,7 @@ class PortalService:
             m_db = model_sqldb_dir / "devices.db"
             m_legacy = model_sqldb_dir / "devices.sqlite3"
             self.model_db = m_db if (m_db.is_file() or not m_legacy.is_file()) else m_legacy
-        self.svg_path = self._resolve_svg(svg_path, scene_dir / "model", scene_name)
+        self.svg_path = self._resolve_svg(svg_path, scene_dir / "model", self.scene_name)
         self.log_dir = Path(log_dir).resolve() if log_dir else (self.c_db.parent / "logs")
         self.d_log_dir = self.d_db.parent / "logs"
         self.history_db = (

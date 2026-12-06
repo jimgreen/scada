@@ -18,8 +18,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.web_database import DEFAULT_WORKSPACE_ROOT
-from core.workspace_paths import add_workspace_arguments
+from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_mcp import SERVER_NAME, __version__
 from scada_mcp.context import ScadaMcpContext
 from scada_mcp.prompts import register_prompts
@@ -43,9 +42,9 @@ DEFAULT_INSTRUCTIONS = (
 
 def build_mcp_server(
     *,
-    workspace_root: Path | str = DEFAULT_WORKSPACE_ROOT,
-    runtime_name: str = "realtime",
-    scene_name: str = "qinling",
+    workspace_root: Path | str | None = None,
+    runtime_name: str | None = None,
+    scene_name: str | None = None,
     c_db: Path | str | None = None,
     d_db: Path | str | None = None,
     model_db: Path | str | None = None,
@@ -113,10 +112,11 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
 
+    workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
     mcp, ctx = build_mcp_server(
-        workspace_root=args.workspace_root or DEFAULT_WORKSPACE_ROOT,
-        runtime_name=args.runtime_name or "realtime",
-        scene_name=args.scene_name or "qinling",
+        workspace_root=workspace_root,
+        runtime_name=runtime_name,
+        scene_name=scene_name,
         read_only=args.read_only,
         allow_control=args.allow_control,
         portal_url=args.portal_url,
@@ -139,7 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     sys.stderr.write(
         f"SCADA MCP Streamable HTTP listening on http://{args.host}:{server.server_port}/mcp "
-        f"(health=http://{args.host}:{server.server_port}/health, "
+        f"(workspace={ctx.workspace_root}, scene={ctx.runtime_name}/{ctx.scene_name}, "
+        f"health=http://{args.host}:{server.server_port}/health, "
         f"tools={mcp.summary['tools_count']}, resources={mcp.summary['resources_count']}, "
         f"prompts={mcp.summary['prompts_count']}, read_only={ctx.read_only}, allow_control={ctx.allow_control})\n"
     )

@@ -7,10 +7,18 @@ import math
 import os
 from pathlib import Path
 import sqlite3
+import sys
 import tempfile
 
-from core.web_database import DEFAULT_WORKSPACE_ROOT
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from core.common import ApiError
+from core.workspace_paths import (
+    add_workspace_arguments,
+    resolve_workspace_args,
+    resolve_workspace_root,
+)
 from scdfe_d.service import DeviceStore, validate_database
 
 
@@ -133,8 +141,8 @@ def _transfer_state(source, source_path, store, model):
     return result
 
 
-def rebuild(source, model, output, *, workspace_root=DEFAULT_WORKSPACE_ROOT):
-    root = Path(workspace_root).resolve(strict=True)
+def rebuild(source, model, output, *, workspace_root=None):
+    root = resolve_workspace_root(workspace_root).resolve(strict=True)
     source = (root / source).resolve(strict=True)
     requested_output = root / output
     output = requested_output.resolve()
@@ -179,16 +187,17 @@ def rebuild(source, model, output, *, workspace_root=DEFAULT_WORKSPACE_ROOT):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace-root", type=Path, default=DEFAULT_WORKSPACE_ROOT)
+    add_workspace_arguments(parser)
     parser.add_argument("--source", required=True, type=Path, help="旧设备库，只读")
     parser.add_argument("--model", required=True, help="设备模型库的工作区相对路径")
     parser.add_argument(
         "--output", required=True, type=Path, help="待验收的新文件，必须不存在"
     )
     args = parser.parse_args(argv)
+    workspace_root, _runtime_name, _scene_name = resolve_workspace_args(args)
     try:
         result = rebuild(
-            args.source, args.model, args.output, workspace_root=args.workspace_root
+            args.source, args.model, args.output, workspace_root=workspace_root
         )
     except (ApiError, OSError, ValueError, sqlite3.Error) as exc:
         parser.exit(1, f"重建设备库失败：{exc}\n")

@@ -208,7 +208,7 @@ class DatabaseSelectionMixin:
         directory = Path(relative).parent.as_posix() if relative else '.'
         ctx = infer_workspace_context(current, self._database_base_directory)
         runtimes = list_runtimes(self._database_base_directory)
-        active_runtime = ctx['runtime_name'] or (runtimes[0] if runtimes else DEFAULT_RUNTIME_NAME)
+        active_runtime = ctx['runtime_name'] or (runtimes[0] if runtimes else resolve_runtime_name())
         scenes = list_scenes(self._database_base_directory, active_runtime) if active_runtime else []
         return dict(
             database=relative,
