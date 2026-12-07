@@ -1040,8 +1040,12 @@
         const point = nearestSample(item.samples, time);
         const hitTolerance = Math.max(2000, (item.intervalSeconds || DEFAULT_INTERVAL_SECONDS) * 1000);
         if (point && point.time >= start && point.time <= end && Math.abs(point.time - time) <= hitTolerance) {
-          readings.push(item.name + '  ' + (point.value === null ? '—' : formatValue(point.value)) +
-                        (item.unit ? ' ' + item.unit : '') + (point.invalid ? '（无效）' : ''));
+          readings.push({
+            color: item.color.value || '#38bdf8',
+            name: item.name,
+            value: (point.value === null ? '—' : formatValue(point.value)) +
+              (item.unit ? ' ' + item.unit : '') + (point.invalid ? '（无效）' : ''),
+          });
         }
       }
       if (!readings.length) {
@@ -1051,8 +1055,35 @@
       cursor.style.left = x + 'px';
       cursor.style.top = top + 'px';
       cursor.style.height = (bottom - top) + 'px';
+      // 测量前先复位坐标并按绘图区实际可用宽度设上限，避免上次靠右的 left 挤压浮窗导致折行或裁切数值。
+      tooltip.style.left = '0px';
+      tooltip.style.top = '0px';
+      tooltip.style.maxWidth = Math.max(180, Math.floor(right - left - 8)) + 'px';
       tooltip.style.maxHeight = Math.max(48, bottom - top - 8) + 'px';
-      tooltip.textContent = FULL_TIME.format(time) + '\n' + readings.join('\n');
+      const frag = document.createDocumentFragment();
+      const timeEl = document.createElement('div');
+      timeEl.className = 'point-trend-tip-time';
+      timeEl.textContent = FULL_TIME.format(time);
+      frag.append(timeEl);
+      for (const entry of readings) {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'point-trend-tip-row';
+        const labelEl = document.createElement('span');
+        labelEl.className = 'point-trend-tip-label';
+        const dotEl = document.createElement('span');
+        dotEl.className = 'point-trend-tip-dot';
+        dotEl.style.background = entry.color;
+        const nameEl = document.createElement('span');
+        nameEl.className = 'point-trend-tip-name';
+        nameEl.textContent = entry.name;
+        labelEl.append(dotEl, nameEl);
+        const valEl = document.createElement('span');
+        valEl.className = 'point-trend-tip-val';
+        valEl.textContent = entry.value;
+        rowEl.append(labelEl, valEl);
+        frag.append(rowEl);
+      }
+      tooltip.replaceChildren(frag);
       cursor.hidden = tooltip.hidden = false;
       const gap = 12;
       const tipW = tooltip.offsetWidth || 160;
