@@ -8,6 +8,19 @@ from core.common import ApiError, quote_identifier
 
 MAX_POINTS = 24
 POINT_TABLES = {kind: f'fes_{kind}_define' for kind in ('yc', 'yx', 'yk', 'yt')}
+_US_EPOCH_THRESHOLD = 10**14
+_NS_EPOCH_THRESHOLD = 10**17
+
+
+def normalize_epoch_ms(value):
+    """将正整数 Unix 时间戳归一化为 13 位毫秒（兼容微秒/纳秒）。"""
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        return None
+    if value >= _NS_EPOCH_THRESHOLD:
+        return value // 1_000_000
+    if value >= _US_EPOCH_THRESHOLD:
+        return value // 1_000
+    return value
 
 
 def _identifier(value, field, minimum=1):
@@ -99,6 +112,6 @@ def read_point_trend(store, role, body):
                 values[slot] = dict(
                     value=value if isinstance(value, (int, float)) and isfinite(value) else None,
                     quality=quality if isinstance(quality, int) else None,
-                    time_ms=stamp if isinstance(stamp, int) and stamp > 0 else None,
+                    time_ms=normalize_epoch_ms(stamp),
                 )
     return dict(time_ms=time_ns() // 1_000_000, values=values)

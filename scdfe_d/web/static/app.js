@@ -105,10 +105,22 @@
   };
   const formatLimitRange = row => (row.min_value == null && row.max_value == null)
     ? '—' : number(row.min_value) + ' ~ ' + number(row.max_value);
+  const normalizeEpochMs = value => {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    if (num >= 1e17) return Math.floor(num / 1e6);
+    if (num >= 1e14) return Math.floor(num / 1e3);
+    return Math.trunc(num);
+  };
+  const pad2 = n => String(n).padStart(2, '0');
   const time = value => {
-    if (!value) return '—';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { hour12: false });
+    if (value === null || value === undefined || value === '' || Number(value) <= 0) return '—';
+    const ms = normalizeEpochMs(value);
+    if (!ms) return '—';
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return '—';
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ` +
+      `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}.${String(date.getMilliseconds()).padStart(3, '0')}`;
   };
   const option = (value, label) => '<option value="' + html(value) + '">' + html(label) + '</option>';
   const kindLabel = value => value === 'yx' ? '遥信 YX' : value === 'yc' ? '遥测 YC' : '—';

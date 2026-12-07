@@ -1117,6 +1117,11 @@ class DeviceStore:
                     "ON p.rtu_id=wanted.rtu_id AND p.pnt_no=wanted.pnt_no"
                 )
                 for rtu_id, pnt_no, value, status, stamp in cur.execute(chunk_sql, chunk_params):
+                    if isinstance(stamp, int) and not isinstance(stamp, bool):
+                        if stamp >= 10**17:
+                            stamp //= 1_000_000
+                        elif stamp >= 10**14:
+                            stamp //= 1_000
                     snapshot[(rtu_id, pnt_no)] = (value, status, stamp)
             return snapshot
         cur = connection.cursor()
@@ -1129,6 +1134,11 @@ class DeviceStore:
                 raise ApiError(400, "源测点主键重复")
             seen.add(key)
             if key in keys:
+                if isinstance(stamp, int) and not isinstance(stamp, bool):
+                    if stamp >= 10**17:
+                        stamp //= 1_000_000
+                    elif stamp >= 10**14:
+                        stamp //= 1_000
                 snapshot[key] = (value, status, stamp)
         return snapshot
 

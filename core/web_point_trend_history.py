@@ -12,7 +12,7 @@ import threading
 import time
 
 from core.scdfe_control import InstanceLock
-from core.web_point_trend import MAX_POINTS, POINT_TABLES, _identifier, read_point_trend
+from core.web_point_trend import MAX_POINTS, POINT_TABLES, _identifier, normalize_epoch_ms, read_point_trend
 from core.common import ApiError
 
 
@@ -362,7 +362,12 @@ class PointTrendHistory:
                 point_key = _key(item['point'])
                 rows = self._retained_point_rows(con, point_key, after_ms, item['retention_points'])
                 series_samples.append([
-                    dict(time_ms=stamp, value=value, quality=quality, source_time_ms=source_time_ms)
+                    dict(
+                        time_ms=stamp,
+                        value=value,
+                        quality=quality,
+                        source_time_ms=normalize_epoch_ms(source_time_ms),
+                    )
                     for stamp, value, quality, source_time_ms in rows
                 ])
         return dict(
