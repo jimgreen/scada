@@ -20,6 +20,7 @@ if __package__ in (None, ""):
 
 import config
 from core.web_tls import add_tls_arguments, resolve_cli_tls
+from core.web_daemon import maybe_daemonize, strip_daemon_flags
 from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_mcp import SERVER_NAME, __version__
 from scada_mcp.context import ScadaMcpContext
@@ -124,7 +125,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log-level", default="WARNING", choices=("DEBUG", "INFO", "WARNING", "ERROR"), help="日志级别（严格输出到 stderr）")
     add_workspace_arguments(parser)
     add_tls_arguments(parser)
-    args = parser.parse_args(argv)
+    cleaned_argv, _, _ = strip_daemon_flags(argv)
+    args = parser.parse_args(cleaned_argv)
+
+    project_root = Path(__file__).resolve().parents[1]
+    # 仅在网络服务（HTTP/SSE）模式下允许后台脱离；stdio MCP 必须独占当前进程 stdin/stdout
+    if args.transport != "stdio":
+        daemonized, _ = maybe_daemonize(
+            "scada_mcp",
+            module="scada_mcp.server",
+            argv=argv,
+            cwd=project_root,
+            log_dir=project_root / "logs",
+        )
+        if daemonized:
+            return 0
 
     # 日志必须走 stderr，绝不能向 stdout 输出非 JSON-RPC 内容
     logging.basicConfig(

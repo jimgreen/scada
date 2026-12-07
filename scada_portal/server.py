@@ -20,6 +20,7 @@ from core.network_limits import LISTEN_BACKLOG
 from core.web_http import BaseScadaHandlerMixin, browser_safe, encode_json, load_static, prepare_response
 from core.web_workbench import ASSET_DIR as SHARED_ASSET_DIR
 from core.web_tls import add_tls_arguments, resolve_cli_tls, wrap_http_server_tls
+from core.web_daemon import maybe_daemonize
 from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_portal.service import PortalService
 
@@ -883,6 +884,16 @@ def make_server(
 
 
 def main(argv: list[str] | None = None) -> int:
+    project_root = Path(__file__).resolve().parents[1]
+    daemonized, cleaned_argv = maybe_daemonize(
+        "scada_portal",
+        module="scada_portal.server",
+        argv=argv,
+        cwd=project_root,
+        log_dir=project_root / "logs",
+    )
+    if daemonized:
+        return 0
     parser = argparse.ArgumentParser(description="南极秦岭站综合能源 SCADA Web 门户")
     parser.add_argument(
         "--host",
@@ -898,11 +909,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample-interval", type=float, default=5.0, help="设备日曲线采样周期（秒）")
     add_workspace_arguments(parser)
     add_tls_arguments(parser)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(cleaned_argv)
     workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    tls_paths = resolve_cli_tls(args, project_root=Path(__file__).resolve().parents[1])
+    tls_paths = resolve_cli_tls(args, project_root=project_root)
     server = make_server(
         args.host,
         args.port,

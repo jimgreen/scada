@@ -22,6 +22,7 @@ from core.web_database import (
     selection_file,
 )
 from core.web_tls import add_tls_arguments, resolve_cli_tls, wrap_http_server_tls
+from core.web_daemon import maybe_daemonize
 from core.workspace_paths import add_workspace_arguments
 from core import operation_audit as audit
 from core.scdfe_logger import ScdfeLogger
@@ -514,6 +515,16 @@ def make_server(host=None, port=None, *, ssl_cert=None, ssl_key=None, **kwargs):
 
 
 def main(argv=None):
+    project_root = Path(__file__).resolve().parents[2]
+    daemonized, cleaned_argv = maybe_daemonize(
+        "scdfe_d_web",
+        module="scdfe_d.web.server",
+        argv=argv,
+        cwd=project_root,
+        log_dir=project_root / "logs",
+    )
+    if daemonized:
+        return 0
     parser = argparse.ArgumentParser(description="scdfe_d 设备量测 Web 服务")
     parser.add_argument(
         "--host",
@@ -538,10 +549,10 @@ def main(argv=None):
     parser.add_argument(
         "--model", help="导入设备模型（根目录相对路径）；只导入标识，保留已有映射"
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(cleaned_argv)
     workspace_root, preference, database = resolve_web_database_args("d", args)
     logging.basicConfig(level=logging.INFO)
-    tls_paths = resolve_cli_tls(args, project_root=Path(__file__).resolve().parents[2])
+    tls_paths = resolve_cli_tls(args, project_root=project_root)
     server = make_server(
         args.host,
         args.port,
