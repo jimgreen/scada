@@ -350,13 +350,13 @@ class PointTrendHistory:
         after_ms = _identifier(after_ms, 'after_ms', minimum=0)
         with self._database() as con:
             if con is None:
-                return dict(settings=None, series_samples=[], revision=_revision(None))
+                return dict(settings=None, series_samples=[], revision=_revision(None), server_time_ms=_now_ms())
             con.execute('BEGIN')
             if (payload := self._load(con)) is None:
-                return dict(settings=None, series_samples=[], revision=_revision(None))
+                return dict(settings=None, series_samples=[], revision=_revision(None), server_time_ms=_now_ms())
             settings, _ = _settings(json.loads(payload), self.role, allow_legacy=True)
             if not settings['series']:
-                return dict(settings=settings, series_samples=[], revision=_revision(payload))
+                return dict(settings=settings, series_samples=[], revision=_revision(payload), server_time_ms=_now_ms())
             series_samples = []
             for item in settings['series']:
                 point_key = _key(item['point'])
@@ -385,7 +385,7 @@ class PointTrendHistory:
             self._prune(con, settings)
         self._start()
         self._wake.set()
-        return dict(settings=settings, series_samples=[], revision=_revision(serialized))
+        return dict(settings=settings, series_samples=[], revision=_revision(serialized), server_time_ms=_now_ms())
 
     def _start(self):
         with self._thread_lock:

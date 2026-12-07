@@ -73,6 +73,30 @@ class DevicePointTrendTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertRegex(page, r"<h1\b[^>]*>\s*采样管理\s*</h1>")
 
+    def test_history_always_returns_server_time_ms(self):
+        """验证实时曲线历史接口在空库、空列表与保存配置后均返回服务端毫秒时间戳。"""
+        with running_server(make_d) as (server, _root):
+            before = time.time_ns() // 1_000_000 - 1000
+            status, empty_resp = request(server, method="GET", path="/api/point-trend/history?after_ms=0")
+            self.assertEqual(status, 200, empty_resp)
+            self.assertIsInstance(empty_resp.get("server_time_ms"), int)
+            self.assertGreaterEqual(empty_resp["server_time_ms"], before)
+
+            status, put_resp = request(
+                server,
+                {"series": [], "view": {"mode": "rolling", "duration_minutes": 10}},
+                method="PUT",
+                path="/api/point-trend/history",
+            )
+            self.assertEqual(status, 200, put_resp)
+            self.assertIsInstance(put_resp.get("server_time_ms"), int)
+            self.assertGreaterEqual(put_resp["server_time_ms"], before)
+
+            status, after_put = request(server, method="GET", path="/api/point-trend/history?after_ms=0")
+            self.assertEqual(status, 200, after_put)
+            self.assertIsInstance(after_put.get("server_time_ms"), int)
+            self.assertGreaterEqual(after_put["server_time_ms"], before)
+
 
 if __name__ == "__main__":
     unittest.main()

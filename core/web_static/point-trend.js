@@ -365,7 +365,7 @@
 
     const series = new Map();
     let recordingKeys = new Set();
-    let historyTimer, rollTimer, frame, lastSample = 0, colorIndex = 0;
+    let historyTimer, rollTimer, frame, lastSample = 0, serverClockOffsetMs = 0, colorIndex = 0;
     let duration = 600000, fixed = null;
     let databaseChanged = false, pageHidden = false, wasReadingActive = false;
     let ready = false, reading = false, restoring = false, pendingSaves = 0;
@@ -456,7 +456,20 @@
       });
     }
 
-    function timeRange(now = Date.now()) {
+    function syncServerClock(serverTimeMs, reqStart, reqEnd) {
+      if (!Number.isFinite(serverTimeMs) || serverTimeMs <= 0) return;
+      const clientMid = Number.isFinite(reqStart) && Number.isFinite(reqEnd)
+        ? (reqStart + reqEnd) / 2
+        : Date.now();
+      serverClockOffsetMs = Math.round(serverTimeMs - clientMid);
+    }
+
+    function alignedNow() {
+      const syncedNow = Date.now() + serverClockOffsetMs;
+      return lastSample > syncedNow ? lastSample : syncedNow;
+    }
+
+    function timeRange(now = alignedNow()) {
       if (fixed && mode.value === 'fixed') return fixed;
       const target = Math.min(60000, Math.max(1000, duration / 40));
       const quantum = (alignment.value === 'auto'
@@ -878,7 +891,8 @@
     function scheduleRoll() {
       clearTimeout(rollTimer);
       if (!canDraw() || mode.value !== 'rolling') return;
-      const delay = Math.max(50, timeRange().end - Date.now() + 15);
+      const now = alignedNow();
+      const delay = Math.max(50, timeRange(now).end - now + 15);
       rollTimer = setTimeout(() => {
         scheduleDraw();
         scheduleRoll();
@@ -986,11 +1000,16 @@
       const database = await window.scadaDatabaseReady;
       const headers = new Headers(options?.headers);
       if (database?.token) headers.set('X-Scada-Database', database.token);
+      const reqStart = Date.now();
       const response = await fetch(HISTORY_URL + path, {...options, headers, cache:'no-store'});
       const result = await response.json();
+      const reqEnd = Date.now();
       if (!response.ok) {
         databaseChanged = result.error?.code === 'database_changed';
         throw new Error(result.error?.message || '曲线请求失败（HTTP ' + response.status + '）');
+      }
+      if (Number.isFinite(result?.server_time_ms)) {
+        syncServerClock(result.server_time_ms, reqStart, reqEnd);
       }
       return result;
     }
@@ -1057,6 +1076,7 @@
           queueHistory(400);
         } else {
           scheduleDraw();
+          scheduleRoll();
           queueHistory(nextDelay);
           publishChange();
         }
