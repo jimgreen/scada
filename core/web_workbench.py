@@ -185,7 +185,7 @@ def render_workbench(data: bytes, module: str, filename: str) -> bytes:
         head_extra += '<script defer src="/static/ui-i18n.js"></script>'
     head_extra += (
         '<script src="/static/file-export.js?v=2"></script>'
-        '<script src="/static/time-window.js?v=1"></script>'
+        '<script src="/static/time-window.js?v=3"></script>'
         '<script defer src="/static/database-selector.js"></script>'
         '<script defer src="/static/workbench.js"></script>'
         '<script defer src="/static/layout-resizer.js"></script>'

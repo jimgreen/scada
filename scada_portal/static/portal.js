@@ -2753,7 +2753,7 @@
   if (trendTwHost && window.ScadaTimeWindow) {
     trendTimeWindow = window.ScadaTimeWindow.create({
       unit: "day",
-      panMode: "left",
+      panMode: "right",
       onChange: () => {
         if (state.compareMode && state.compareTargets.length) loadCompareTrends().catch(() => {});
         else if (state.devSelected) loadDeviceTrend(state.devSelected).catch(() => {});
@@ -4439,7 +4439,7 @@
   if (ckTwHost && window.ScadaTimeWindow) {
     ckTimeWindow = window.ScadaTimeWindow.create({
       unit: "day",
-      panMode: "left",
+      panMode: "right",
       onChange: (_st, range) => {
         state.cockpitHours = Math.max(1, Math.min(720, Math.ceil(range.span / 3600000)));
         state.cockpitRange = range;
