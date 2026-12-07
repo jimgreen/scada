@@ -338,6 +338,21 @@ class Handler(BaseScadaHandlerMixin, RequestBodyMixin, BaseHTTPRequestHandler):
             )
         if parts == ["api", "control-history"] and method == "GET":
             return self._json(200, store.control_history())
+        if parts == ["api", "logs", "config"] and method == "GET":
+            from core.runtime_log_policy import get_log_retention_days
+            log_dir = store.db_path.parent / "logs"
+            return self._json(200, dict(log_dir=str(log_dir), retention_days=get_log_retention_days(log_dir)))
+        if parts == ["api", "logs", "config"] and method == "PUT":
+            from core.runtime_log_policy import set_log_retention_days
+            body = self._body()
+            if "retention_days" not in body:
+                raise ApiError(400, "需要 retention_days 字段")
+            log_dir = store.db_path.parent / "logs"
+            return self._json(200, set_log_retention_days(log_dir, body["retention_days"]))
+        if parts == ["api", "logs", "cleanup"] and method == "POST":
+            from core.runtime_log_policy import maybe_cleanup_log_dir
+            log_dir = store.db_path.parent / "logs"
+            return self._json(200, maybe_cleanup_log_dir(log_dir, force=True))
         if parts == ["api", "logs", "files"] and method == "GET":
             return self._json(
                 200,

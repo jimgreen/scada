@@ -21,6 +21,11 @@ import xml.etree.ElementTree as ET
 LOG = logging.getLogger("scada.portal.service")
 
 from core.log_paths import log_entries, packet_log_directory
+from core.runtime_log_policy import (
+    get_log_retention_days,
+    maybe_cleanup_log_dir,
+    set_log_retention_days,
+)
 from core.scdfe_control import InstanceLock, LOG_LEVEL_CODES, LOG_PATTERN, log_directory
 from core.scdfe_logger import ScdfeLogger
 from core.workspace_paths import (
@@ -443,6 +448,8 @@ class PortalService:
         self._alarm_sync_sig: str = ""
         self._audit_lock = threading.Lock()
         self._audit_loggers: dict[str, ScdfeLogger] = {}
+        self._runtime_log_throttle_lock = threading.Lock()
+        self._runtime_log_throttle: dict[str, tuple[float, int, str]] = {}
         self._cockpit_cache: dict[float, tuple[float, dict[str, Any]]] = {}
         self._stats_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
         self._analytics_cache: dict[float, tuple[float, dict[str, Any]]] = {}
@@ -741,13 +748,21 @@ class PortalService:
         if not self._stop_event.wait(0.2):
             try:
                 self.sample_once()
-            except Exception:
-                LOG.warning("SCADA Portal initial sample_once failed", exc_info=True)
+            except Exception as exc:
+                self._log_runtime_issue(
+                    "portal_initial_sample",
+                    "ERROR",
+                    f"SCADA 门户首帧采样失败：{exc}",
+                    exc=exc,
+                    cooldown_sec=30.0,
+                )
         prune_counter = 0
         while not self._stop_event.wait(self.sample_interval_sec):
             prune_counter += 1
             try:
                 self.sample_once(prune=(prune_counter % 60 == 0))
+                if prune_counter % 60 == 1:
+                    self._maybe_cleanup_logs_silent()
                 if prune_counter % 120 == 1:
                     # 异步执行月报归档检查，不阻塞秒级采样循环与 SSE 心跳
                     threading.Thread(
@@ -755,8 +770,14 @@ class PortalService:
                         name="scada-monthly-archive",
                         daemon=True,
                     ).start()
-            except Exception:
-                LOG.warning("SCADA Portal background sample_once failed", exc_info=True)
+            except Exception as exc:
+                self._log_runtime_issue(
+                    "portal_bg_sample",
+                    "ERROR",
+                    f"SCADA 门户后台定时采样失败：{exc}",
+                    exc=exc,
+                    cooldown_sec=60.0,
+                )
                 continue
 
     def sample_once(self, *, prune: bool = False) -> int:
@@ -1204,8 +1225,14 @@ class PortalService:
                         d_min, d_max = int(d_min_row[0]), int(d_max_row[0])
                         min_ts_ms = d_min if min_ts_ms is None else min(min_ts_ms, d_min)
                         max_ts_ms = d_max if max_ts_ms is None else max(max_ts_ms, d_max)
-            except sqlite3.Error:
-                LOG.debug("history energy rollup aggregation fallback", exc_info=True)
+            except sqlite3.Error as exc:
+                self._log_runtime_issue(
+                    "energy_rollup_fallback",
+                    "WARNING",
+                    f"能量分钟汇总查询失败，已降级为内存累计：{exc}",
+                    exc=exc,
+                    cooldown_sec=120.0,
+                )
 
         if not has_rollup:
             with self._energy_accum_lock:
@@ -1558,8 +1585,14 @@ class PortalService:
                             "updated_ms": int(row[8] or 0),
                             "operator": row[9] or "",
                         })
-        except sqlite3.Error:
-            LOG.debug("polar_weather_profile read fallback", exc_info=True)
+        except sqlite3.Error as exc:
+            self._log_runtime_issue(
+                "polar_weather_profile_fallback",
+                "WARNING",
+                f"南极气象工况表读取失败，已回退默认工况：{exc}",
+                exc=exc,
+                cooldown_sec=120.0,
+            )
         return prof
 
     def get_weather_state(self) -> dict[str, Any]:
@@ -2730,7 +2763,14 @@ class PortalService:
                         "node1": (vt1, elem.attrib.get("node-1")) if elem.attrib.get("node-1") else None,
                         "node2": (vt2, elem.attrib.get("node-2")) if elem.attrib.get("node-2") else None,
                     }
-        except Exception:
+        except Exception as exc:
+            self._log_runtime_issue(
+                "svg_topology_parse",
+                "WARNING",
+                f"SVG 潮流拓扑解析失败，潮流向量计算已降级为空：{exc}",
+                exc=exc,
+                cooldown_sec=120.0,
+            )
             return {"devices": {}, "edges": []}
 
         topo = {"devices": dev_nodes, "edges": edges}
@@ -3394,6 +3434,93 @@ class PortalService:
         except Exception:
             LOG.debug("portal audit log skipped: %s", message, exc_info=True)
 
+    def _log_runtime_issue(
+        self,
+        key: str,
+        level: str,
+        message: str,
+        *,
+        process_name: str = "scdfe_d-web",
+        exc: BaseException | None = None,
+        cooldown_sec: float = 60.0,
+    ) -> None:
+        """带冷却限频地将后台/计算异常与告警写入 .log 文件（不入数据库）。"""
+        lv = str(level or "WARNING").upper()
+        if lv == "ERROR":
+            LOG.error("%s", message, exc_info=exc if exc is not None else False)
+        elif lv == "WARNING":
+            LOG.warning("%s", message, exc_info=exc if exc is not None else False)
+        else:
+            LOG.info("%s", message)
+
+        sig = f"{lv}:{message[:200]}"
+        now = time.monotonic()
+        suppressed = 0
+        with self._runtime_log_throttle_lock:
+            prev = self._runtime_log_throttle.get(key)
+            if prev is not None and cooldown_sec > 0:
+                last_ts, cnt, prev_sig = prev
+                if prev_sig == sig and (now - last_ts) < cooldown_sec:
+                    self._runtime_log_throttle[key] = (last_ts, cnt + 1, prev_sig)
+                    return
+                suppressed = cnt
+            self._runtime_log_throttle[key] = (now, 0, sig)
+
+        text = f"{message}（期间已抑制 {suppressed} 次同类重复）" if suppressed > 0 else message
+        self._audit_portal_log(process_name, lv, text)
+
+    def _maybe_cleanup_logs_silent(self) -> None:
+        try:
+            maybe_cleanup_log_dir(self.d_log_dir, force=False)
+            if self.log_dir != self.d_log_dir and self.log_dir.is_dir():
+                maybe_cleanup_log_dir(
+                    self.log_dir,
+                    packet_dir=packet_log_directory(self.log_dir),
+                    force=False,
+                )
+        except Exception as exc:
+            LOG.warning("SCADA periodic log cleanup failed: %s", exc)
+
+    def get_log_retention_config(self) -> dict[str, Any]:
+        """获取当前运行日志文件保留天数配置（默认 90 天）。"""
+        return {
+            "log_dir": str(self.d_log_dir),
+            "retention_days": get_log_retention_days(self.d_log_dir),
+        }
+
+    def set_log_retention_days(self, retention_days: Any) -> dict[str, Any]:
+        """更新运行日志文件保留天数并同步到通信日志目录配置。"""
+        res = set_log_retention_days(self.d_log_dir, retention_days)
+        if self.log_dir != self.d_log_dir and self.log_dir.is_dir():
+            try:
+                set_log_retention_days(self.log_dir, retention_days)
+            except OSError:
+                pass
+        return res
+
+    def cleanup_expired_logs(self) -> dict[str, Any]:
+        """按当前保留天数立即清理过期日志文件。"""
+        d_res = maybe_cleanup_log_dir(self.d_log_dir, force=True)
+        removed_files = int(d_res.get("removed_files", 0))
+        removed_dirs = int(d_res.get("removed_dirs", 0))
+        freed_bytes = int(d_res.get("freed_bytes", 0))
+        if self.log_dir != self.d_log_dir and self.log_dir.is_dir():
+            c_res = maybe_cleanup_log_dir(
+                self.log_dir,
+                packet_dir=packet_log_directory(self.log_dir),
+                force=True,
+            )
+            removed_files += int(c_res.get("removed_files", 0))
+            removed_dirs += int(c_res.get("removed_dirs", 0))
+            freed_bytes += int(c_res.get("freed_bytes", 0))
+        return {
+            "log_dir": str(self.d_log_dir),
+            "retention_days": get_log_retention_days(self.d_log_dir),
+            "removed_files": removed_files,
+            "removed_dirs": removed_dirs,
+            "freed_bytes": freed_bytes,
+        }
+
     def _persist_alarm_snapshot(self, alarms: list[dict[str, Any]], active_fps: dict[str, str]) -> None:
         """当活动告警集合或其指纹变化时，批量同步至 alarm_events 表并标记已恢复告警。"""
         sig = "|".join(f"{k}={active_fps[k]}" for k in sorted(active_fps))
@@ -3469,8 +3596,14 @@ class PortalService:
             # 仅在 SQLite 提交成功后推进同步指纹，防止锁异常导致永久漏同步
             with self._alarm_lock:
                 self._alarm_sync_sig = sig
-        except Exception:
-            LOG.debug("failed to persist alarm_events", exc_info=True)
+        except Exception as exc:
+            self._log_runtime_issue(
+                "persist_alarm_snapshot",
+                "WARNING",
+                f"同步活动告警快照至历史库失败：{exc}",
+                exc=exc,
+                cooldown_sec=60.0,
+            )
     def _collect_raw_alarms(self, devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
         alarms: list[dict[str, Any]] = []
         active_fps: dict[str, str] = {}
@@ -3802,8 +3935,14 @@ class PortalService:
                         acked_rows,
                     )
                     conn.commit()
-            except Exception:
-                LOG.debug("failed to persist alarm ack", exc_info=True)
+            except Exception as exc:
+                self._log_runtime_issue(
+                    "persist_alarm_ack",
+                    "WARNING",
+                    f"持久化告警确认状态失败：{exc}",
+                    exc=exc,
+                    cooldown_sec=30.0,
+                )
             self._audit_portal_log(
                 "scdfe_d-web",
                 "INFO",
@@ -4001,8 +4140,14 @@ class PortalService:
                     ),
                 )
                 conn.commit()
-        except Exception:
-            LOG.debug("failed to persist control audit", exc_info=True)
+        except Exception as exc:
+            self._log_runtime_issue(
+                "persist_control_audit",
+                "WARNING",
+                f"持久化控制审计记录失败：{exc}",
+                exc=exc,
+                cooldown_sec=30.0,
+            )
         self.event_bus.publish(
             "control",
             {
@@ -4883,8 +5028,14 @@ class PortalService:
                         self._sync_station_hourly_range(cursor_start, cursor_end, devices=devices)
                 cursor_end = cursor_start
                 self._stop_event.wait(0.08)
-        except Exception:
-            LOG.warning("station_hourly_stats background backfill error", exc_info=True)
+        except Exception as exc:
+            self._log_runtime_issue(
+                "station_hourly_backfill",
+                "WARNING",
+                f"小时统计后台回填线程异常：{exc}",
+                exc=exc,
+                cooldown_sec=60.0,
+            )
 
     @staticmethod
     def _parse_statistics_window(period: str, date_str: str | None) -> tuple[str, str, str, int, int, list[tuple[str, str, str]]]:
@@ -6180,15 +6331,27 @@ class PortalService:
                         (end_ms, start_ms),
                     ).fetchone()
                     alarm_count = int(row[0] or 0) if row else 0
-            except sqlite3.Error:
-                LOG.warning("monthly archive alarm_events count failed for %s", month_key, exc_info=True)
+            except sqlite3.Error as exc:
+                self._log_runtime_issue(
+                    f"monthly_archive_alarm_{month_key}",
+                    "WARNING",
+                    f"月报归档统计当月告警数失败（{month_key}）：{exc}",
+                    exc=exc,
+                    cooldown_sec=60.0,
+                )
                 alarm_count = 0
 
         # 按归档月时间窗口真实评估当月风机功率曲线劣化
         try:
             wind_deg = self._evaluate_wind_degradation_for_range(start_ms, end_ms)
-        except Exception:
-            LOG.warning("monthly archive wind degradation failed for %s", month_key, exc_info=True)
+        except Exception as exc:
+            self._log_runtime_issue(
+                f"monthly_archive_wind_deg_{month_key}",
+                "WARNING",
+                f"月报归档风机功率曲线劣化计算失败（{month_key}）：{exc}",
+                exc=exc,
+                cooldown_sec=60.0,
+            )
             wind_deg = {}
 
         now_ms = int(time.time() * 1000)
@@ -6363,13 +6526,26 @@ class PortalService:
                         candidates.add(mk)
                 for (mk,) in conn.execute("SELECT month_key FROM monthly_report_archives").fetchall():
                     existing.add(str(mk))
-            except sqlite3.Error:
+            except sqlite3.Error as exc:
+                self._log_runtime_issue(
+                    "auto_archive_scan",
+                    "WARNING",
+                    f"自动月报归档扫描历史库失败：{exc}",
+                    exc=exc,
+                    cooldown_sec=120.0,
+                )
                 return []
         created: list[str] = []
         for mk in sorted(candidates - existing):
             try:
                 self.generate_monthly_archive(month_str=mk, auto=True)
                 created.append(mk)
-            except Exception:
-                LOG.warning("Auto archive monthly report failed for %s", mk, exc_info=True)
+            except Exception as exc:
+                self._log_runtime_issue(
+                    f"auto_archive_month_{mk}",
+                    "WARNING",
+                    f"自动生成月报归档失败（{mk}）：{exc}",
+                    exc=exc,
+                    cooldown_sec=120.0,
+                )
         return created

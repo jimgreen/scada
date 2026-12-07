@@ -138,10 +138,12 @@ class McpServer:
         name: str = SERVER_NAME,
         version: str = __version__,
         instructions: str = "",
+        error_logger: Callable[..., None] | None = None,
     ):
         self.name = name
         self.version = version
         self.instructions = instructions
+        self._error_logger = error_logger
         self._tools: dict[str, ToolDef] = {}
         self._resources: dict[str, ResourceDef] = {}
         self._resource_templates: list[ResourceTemplateDef] = []
@@ -226,6 +228,8 @@ class McpServer:
             return _jsonrpc_error(req_id, exc.code, exc.message, exc.data)
         except Exception as exc:
             LOG.exception("处理 MCP 方法 %s 时发生未预期异常", method)
+            if self._error_logger is not None:
+                self._error_logger(f"mcp_method_err:{method}", "ERROR", f"MCP 方法 {method} 异常：{exc}", cooldown_sec=15.0)
             return _jsonrpc_error(req_id, ERR_INTERNAL, f"服务端内部错误: {exc}")
 
     def _dispatch(self, method: str, params: dict[str, Any]) -> Any:
@@ -296,6 +300,8 @@ class McpServer:
             }
         except Exception as exc:
             LOG.exception("工具 %s 执行失败", name)
+            if self._error_logger is not None:
+                self._error_logger(f"mcp_tool_err:{name}", "ERROR", f"MCP 工具 {name} 执行异常：{exc}", cooldown_sec=15.0)
             err_payload = {"ok": False, "error": f"执行失败: {exc}", "tool": name}
             return {
                 "content": [{"type": "text", "text": _to_json_text(err_payload)}],

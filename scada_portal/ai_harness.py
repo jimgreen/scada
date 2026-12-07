@@ -1484,6 +1484,17 @@ class ScadaAiHarness:
             except Exception as exc:
                 LOG.warning("DeepSeek stream failed at step %d (req=%s): %s", step, rid, exc)
                 err_msg = str(exc)
+                try:
+                    svc = getattr(self, "service", None)
+                    if svc is not None and hasattr(svc, "_log_runtime_issue"):
+                        svc._log_runtime_issue(
+                            "ai_deepseek_stream",
+                            "ERROR",
+                            f"DeepSeek 流式推理失败 step={step} req={rid}：{err_msg}",
+                            cooldown_sec=15.0,
+                        )
+                except Exception:
+                    pass
                 self._save_message(
                     session_id,
                     "assistant",

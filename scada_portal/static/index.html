@@ -1723,6 +1723,9 @@
                 <option value="TX">发送 TX</option>
               </select>
               <input id="log-keyword" type="search" placeholder="关键字检索…" aria-label="日志关键字" />
+              <label class="chk" title="过期日志按天定期自动删除"><input id="log-retention-days" type="number" min="1" max="3650" value="90" style="width:62px" aria-label="日志保留天数" /> 天</label>
+              <button type="button" class="btn secondary" id="log-retention-save">保存</button>
+              <button type="button" class="btn secondary" id="log-cleanup-now">清理</button>
               <label class="chk"><input type="checkbox" id="log-follow" checked /> 跟随最新</label>
               <button type="button" class="btn secondary" id="log-export">导出日志</button>
             </div>
@@ -1740,8 +1743,8 @@
                 </div>
               </div>
               <div class="log-file-filter-bar">
-                <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <input id="log-file-filter" type="search" placeholder="按文件名过滤…" aria-label="按日志文件名过滤" />
+                <input id="log-date-filter" type="date" title="按日期选择日志文件" aria-label="按日期选择日志文件" style="width:124px;flex:0 0 auto" />
+                <input id="log-file-filter" type="search" placeholder="按名称过滤…" aria-label="按日志文件名过滤" />
               </div>
               <div class="log-file-list" id="log-file-list"></div>
             </aside>

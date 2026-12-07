@@ -80,6 +80,7 @@ def build_mcp_server(
         name=SERVER_NAME,
         version=__version__,
         instructions=DEFAULT_INSTRUCTIONS,
+        error_logger=ctx.log_runtime_issue,
     )
     register_tools(mcp, ctx)
     register_resources(mcp, ctx)

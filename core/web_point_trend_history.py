@@ -525,8 +525,10 @@ class PointTrendHistory:
                             delay = max(0.0, min(2.0, min(next_scan.values()) - time.monotonic()))
                         else:
                             delay = 2.0
+                    if failed:
+                        self._emit_trend_log("INFO", f"实时曲线后台采样已恢复（role={self.role}）")
                     failed = False
-                except (ApiError, OSError, sqlite3.Error, ValueError):
+                except Exception as exc:
                     if con is not None:
                         try:
                             con.close()
@@ -536,6 +538,7 @@ class PointTrendHistory:
                         con_identity = None
                     if not failed:
                         LOG.warning('实时曲线采样失败：%s', self.path, exc_info=True)
+                        self._emit_trend_log("WARNING", f"实时曲线后台采样失败（role={self.role}）：{exc}")
                         failed = True
                 self._wake.wait(delay)
         finally:
@@ -545,3 +548,19 @@ class PointTrendHistory:
                 except sqlite3.Error:
                     pass
             lease.release()
+
+    def _emit_trend_log(self, level: str, message: str) -> None:
+        """将实时曲线后台采样首错与恢复写入同目录 .log 运行日志。"""
+        try:
+            from core.scdfe_logger import ScdfeLogger
+            log_dir = self.path.parent.parent / "logs"
+            proc_name = "scdfe_d-collector" if self.role == "d" else f"scdfe_{self.role}-main"
+            logger = ScdfeLogger(log_dir, process_name=proc_name)
+            if level == "ERROR":
+                logger.error(message)
+            elif level == "WARNING":
+                logger.alarm(message)
+            else:
+                logger.normal(message)
+        except Exception:
+            pass

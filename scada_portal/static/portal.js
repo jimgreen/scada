@@ -3042,16 +3042,30 @@
     const fileList = $("#log-file-list");
     if (!fileList) return;
     const filterText = ($("#log-file-filter")?.value || "").trim().toLowerCase();
-    const matched = filterText
-      ? lastLogFiles.filter((f) =>
-          String(f.filename || "").toLowerCase().includes(filterText)
-          || String(f.basename || "").toLowerCase().includes(filterText)
-          || String(f.process || "").toLowerCase().includes(filterText)
-          || String(f.hour || "").toLowerCase().includes(filterText),
-        )
+    const dateVal = ($("#log-date-filter")?.value || "").trim();
+    const dateCompact = dateVal ? dateVal.replace(/-/g, "") : "";
+    const dateSlash = dateVal ? dateVal.replace(/-/g, "/") : "";
+    const matched = (filterText || dateCompact)
+      ? lastLogFiles.filter((f) => {
+          const fname = String(f.filename || "");
+          const bname = String(f.basename || "");
+          const proc = String(f.process || "");
+          const hour = String(f.hour || "");
+          if (dateCompact) {
+            const hitDate = hour.startsWith(dateCompact) || fname.includes(dateSlash) || bname.includes(dateCompact);
+            if (!hitDate) return false;
+          }
+          if (filterText) {
+            return fname.toLowerCase().includes(filterText)
+              || bname.toLowerCase().includes(filterText)
+              || proc.toLowerCase().includes(filterText)
+              || hour.toLowerCase().includes(filterText);
+          }
+          return true;
+        })
       : lastLogFiles;
 
-    $("#log-file-count").textContent = filterText
+    $("#log-file-count").textContent = (filterText || dateCompact)
       ? `${matched.length} / ${lastLogFilesTotal}`
       : String(lastLogFilesTotal);
 
@@ -3087,7 +3101,7 @@
       }
     }
 
-    const sig = `${state.logRecord}|${state.logFilename}|${filterText}|${matched.length}|${matched[0]?.filename || ""}|${matched[matched.length - 1]?.filename || ""}|${[...logTreeOpenYears].sort().join(",")}|${[...logTreeOpenMonths].sort().join(",")}`;
+    const sig = `${state.logRecord}|${state.logFilename}|${filterText}|${dateCompact}|${matched.length}|${matched[0]?.filename || ""}|${matched[matched.length - 1]?.filename || ""}|${[...logTreeOpenYears].sort().join(",")}|${[...logTreeOpenMonths].sort().join(",")}`;
     if (!force && sig === lastLogTreeSig) return;
     lastLogTreeSig = sig;
 
@@ -3168,6 +3182,7 @@
   }
 
   async function loadLogs() {
+    loadLogRetentionConfig().catch(() => {});
     const seq = ++logReqSeq;
     const filesRes = await api(`/api/logs/files?record=${encodeURIComponent(state.logRecord)}`);
     if (seq !== logReqSeq) return;
@@ -3215,7 +3230,47 @@
     }
   }
 
+  let logRetentionLoaded = false;
+  async function loadLogRetentionConfig() {
+    const inp = $("#log-retention-days");
+    if (!inp || logRetentionLoaded) return;
+    try {
+      const cfg = await api("/api/logs/config");
+      if (cfg && cfg.retention_days != null) {
+        inp.value = String(cfg.retention_days);
+        logRetentionLoaded = true;
+      }
+    } catch (_) {}
+  }
+
+  $("#log-date-filter")?.addEventListener("change", () => renderLogFileTree(true));
   $("#log-file-filter")?.addEventListener("input", () => renderLogFileTree(true));
+  $("#log-retention-save")?.addEventListener("click", async () => {
+    const inp = $("#log-retention-days");
+    const days = Number(inp?.value);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) {
+      alert("保留天数须为 1–3650 的整数");
+      return;
+    }
+    try {
+      const res = await api("/api/logs/config", { method: "PUT", body: JSON.stringify({ retention_days: days }) });
+      if (inp && res?.retention_days != null) inp.value = String(res.retention_days);
+      alert(`已保存：日志保留 ${res?.retention_days ?? days} 天`);
+    } catch (e) {
+      alert(`保存失败：${e?.message || e}`);
+    }
+  });
+  $("#log-cleanup-now")?.addEventListener("click", async () => {
+    const days = Number($("#log-retention-days")?.value) || 90;
+    if (!window.confirm(`确认清理超过 ${days} 天的过期日志文件？`)) return;
+    try {
+      const res = await api("/api/logs/cleanup", { method: "POST", body: "{}" });
+      alert(`清理完成：删除 ${res?.removed_files ?? 0} 个文件`);
+      loadLogs().catch(() => {});
+    } catch (e) {
+      alert(`清理失败：${e?.message || e}`);
+    }
+  });
   $("#log-tree-toggle-all")?.addEventListener("click", () => {
     const allYears = new Set();
     const allMonths = new Set();

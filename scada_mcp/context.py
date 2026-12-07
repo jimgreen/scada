@@ -390,7 +390,33 @@ class ScadaMcpContext:
             if ok:
                 return data
             LOG.debug("Portal HTTP %s %s 不可达，自动回退直连模式: %s", method, api_path, data)
+            self.log_runtime_issue(
+                f"mcp_portal_fallback:{method}:{api_path}",
+                "WARNING",
+                f"SCADA MCP 调用门户接口 {method} {api_path} 不可达，已回退直连模式：{data}",
+                cooldown_sec=60.0,
+            )
         return fallback_fn()
+
+    def log_runtime_issue(
+        self,
+        key: str,
+        level: str,
+        message: str,
+        *,
+        cooldown_sec: float = 60.0,
+    ) -> None:
+        """将 MCP 运行期异常或降级事件写入 SCADA 运行 .log 文件。"""
+        try:
+            self.portal._log_runtime_issue(
+                key,
+                level,
+                message,
+                process_name="scdfe_d-web",
+                cooldown_sec=cooldown_sec,
+            )
+        except Exception:
+            LOG.debug("MCP runtime file log skipped: %s", message, exc_info=True)
 
     def call_scdfe_d_http(
         self,

@@ -4025,7 +4025,24 @@ class Collector:
             if self.running or not self._lease.acquire():
                 raise ApiError(409, "采集任务已在运行")
             try:
-                return self.store.collect_once()
+                result = self.store.collect_once()
+                err_text = "; ".join((result.get("errors") or {}).values())
+                self.last_error = err_text
+                if err_text:
+                    self.store._emit_file_log(
+                        "collector",
+                        "WARNING",
+                        f"单次量测采集存在异常：{err_text}",
+                    )
+                return result
+            except Exception as exc:
+                self.last_error = str(exc)
+                self.store._emit_file_log(
+                    "collector",
+                    "ERROR",
+                    f"单次量测采集执行失败：{exc}",
+                )
+                raise
             finally:
                 self._lease.release()
 
@@ -4124,6 +4141,11 @@ class Collector:
                                             f"量测采集已恢复正常，有效量测={result['valid_count']}/{result['total_count']}",
                                         )
                                         last_err_logged = ""
+                                    try:
+                                        from core.runtime_log_policy import maybe_cleanup_log_dir
+                                        maybe_cleanup_log_dir(self.store.db_path.parent / "logs", force=False)
+                                    except Exception:
+                                        pass
                                     next_scan += period
                                     now = time.monotonic()
                                     if next_scan <= now:

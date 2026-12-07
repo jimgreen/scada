@@ -277,6 +277,8 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 cid = self._get_ai_client_id(body=body)
                 return self._json(200, self.service.ai_harness.clear_command_history(client_id=cid))
+            if path == "/api/logs/cleanup":
+                return self._json(200, self.service.cleanup_expired_logs())
             if path == "/api/ai/chat/stream":
                 body = self._read_json_body()
                 return self._serve_ai_chat_stream(body)
@@ -305,11 +307,23 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             return self._json(413, {"error": str(exc)})
         except ValueError as exc:
             return self._json(400, {"error": str(exc)})
-        except sqlite3.Error:
-            LOG.exception("Portal DB error on POST %s", path)
+        except sqlite3.Error as exc:
+            self.service._log_runtime_issue(
+                f"portal_post_db:{path}",
+                "ERROR",
+                f"Portal POST 数据库异常 {path}：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             return self._json(503, {"error": "数据库繁忙或暂不可用，请重试"})
-        except Exception:
-            LOG.exception("Portal POST error on %s", path)
+        except Exception as exc:
+            self.service._log_runtime_issue(
+                f"portal_post_err:{path}",
+                "ERROR",
+                f"Portal POST 内部异常 {path}：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             return self._json(500, {"error": "服务器内部错误，请查看运行日志"})
 
     def _get_ai_client_id(self, *, query: dict | None = None, body: dict | None = None) -> str:
@@ -339,8 +353,14 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             return self._method_not_allowed()
         except ValueError as exc:
             return self._json(400, {"error": str(exc)})
-        except Exception:
-            LOG.exception("Portal DELETE error on %s", parsed.path)
+        except Exception as exc:
+            self.service._log_runtime_issue(
+                f"portal_delete_err:{parsed.path}",
+                "ERROR",
+                f"Portal DELETE 内部异常 {parsed.path}：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             return self._json(500, {"error": "服务器内部错误，请查看运行日志"})
 
     def _serve_ai_chat_stream(self, body: dict):
@@ -371,7 +391,13 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError):
             pass
         except Exception as exc:
-            LOG.exception("AI SSE stream error")
+            self.service._log_runtime_issue(
+                "portal_ai_sse",
+                "ERROR",
+                f"AI SSE 流式会话异常：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             try:
                 err_chunk = (
                     f"event: error\ndata: {json.dumps({'message': str(exc)}, ensure_ascii=False)}\n\n"
@@ -657,6 +683,8 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                     limit=limit_val,
                     offset=offset_val,
                 ))
+            if path == "/api/logs/config":
+                return self._json(200, self.service.get_log_retention_config())
             if path == "/api/logs/files":
                 return self._json(200, self.service.list_log_files(
                     record=query.get("record", "runtime"),
@@ -705,11 +733,23 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             return self._json(404, {"error": str(exc)})
         except (ValueError, OverflowError) as exc:
             return self._json(400, {"error": str(exc)})
-        except sqlite3.Error:
-            LOG.exception("Portal DB error on %s", path)
+        except sqlite3.Error as exc:
+            self.service._log_runtime_issue(
+                f"portal_get_db:{path}",
+                "ERROR",
+                f"Portal GET 数据库异常 {path}：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             return self._json(503, {"error": "数据库暂不可用，请稍后重试"})
-        except Exception:
-            LOG.exception("Portal API error on %s", path)
+        except Exception as exc:
+            self.service._log_runtime_issue(
+                f"portal_get_err:{path}",
+                "ERROR",
+                f"Portal GET 内部异常 {path}：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             return self._json(500, {"error": "服务器内部错误，请查看运行日志"})
 
     def do_PUT(self):
@@ -717,6 +757,11 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         parts = [unquote(p) for p in parsed.path.split("/") if p]
         path = "/" + "/".join(parts) if parts else "/"
         try:
+            if path == "/api/logs/config":
+                body = self._read_json_body()
+                if "retention_days" not in body:
+                    raise ValueError("缺少 retention_days 参数")
+                return self._json(200, self.service.set_log_retention_days(body.get("retention_days")))
             if path == "/api/weather":
                 body = self._read_json_body()
                 return self._json(200, self.service.update_weather_profile(body))
@@ -755,11 +800,23 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
             return self._json(404, {"error": str(exc)})
         except (ValueError, OverflowError) as exc:
             return self._json(400, {"error": str(exc)})
-        except sqlite3.Error:
-            LOG.exception("Portal DB error on PUT %s", path)
+        except sqlite3.Error as exc:
+            self.service._log_runtime_issue(
+                f"portal_put_db:{path}",
+                "ERROR",
+                f"Portal PUT 数据库异常 {path}：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             return self._json(503, {"error": "数据库繁忙或暂不可用，请重试"})
-        except Exception:
-            LOG.exception("Portal PUT error on %s", path)
+        except Exception as exc:
+            self.service._log_runtime_issue(
+                f"portal_put_err:{path}",
+                "ERROR",
+                f"Portal PUT 内部异常 {path}：{exc}",
+                exc=exc,
+                cooldown_sec=15.0,
+            )
             return self._json(500, {"error": "服务器内部错误，请查看运行日志"})
 
 
