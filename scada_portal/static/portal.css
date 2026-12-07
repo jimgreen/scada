@@ -7179,7 +7179,10 @@ html[data-theme] .wx-mode-seg button {
   z-index: 20;
   pointer-events: none;
   min-width: 168px;
-  max-width: 240px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  overflow-x: hidden;
   padding: 7px 9px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
@@ -7198,6 +7201,7 @@ html[data-theme] .wx-mode-seg button {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  white-space: nowrap;
   font-family: var(--font-mono);
 }
 .st-tt-row {
@@ -7205,15 +7209,31 @@ html[data-theme] .wx-mode-seg button {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
   line-height: 1.55;
 }
 .st-tt-lbl {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-secondary);
 }
+.st-tt-lbl .st-leg-swatch {
+  flex-shrink: 0;
+}
+.st-tt-lbl-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .st-tt-val {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 600;

@@ -393,18 +393,52 @@
         ctx.fill();
         const label = tr(s.label || s.metric);
         const valTxt = s.kind === "yx" ? (best[1] ? "1" : "0") : best[1].toFixed(2);
-        rows.push({ color: s.color, text: `${label}: ${valTxt} ${s.unit || ""}`.trim() });
+        const valDisplay = `${valTxt}${s.unit ? " " + s.unit : ""}`;
+        rows.push({ color: s.color, label, val: valDisplay });
       }
 
       if (rows.length) {
         const d = new Date(snapT);
         const header = d.toLocaleTimeString(document.documentElement.lang || "zh-CN", { hour12: false });
         ctx.font = '11px "JetBrains Mono", Consolas, monospace';
-        const maxTextW = Math.max(ctx.measureText(header).width, ...rows.map((r) => ctx.measureText(r.text).width + 14));
-        const boxW = maxTextW + 22;
-        const boxH = 22 + rows.length * 17 + 6;
-        const bx = hoverX + 12 + boxW > rect.width ? hoverX - 12 - boxW : hoverX + 12;
-        const by = pad.top + 6;
+        // 仅超宽时按像素省略左侧名称，保证右侧数值与单位完整呈现
+        const fitText = (text, maxW) => {
+          const s = String(text ?? "");
+          if (maxW <= 0) return "";
+          if (ctx.measureText(s).width <= maxW) return s;
+          const ell = "…";
+          const ellW = ctx.measureText(ell).width;
+          if (ellW >= maxW) return "";
+          let lo = 0;
+          let hi = s.length;
+          while (lo < hi) {
+            const mid = Math.ceil((lo + hi) / 2);
+            if (ctx.measureText(s.slice(0, mid)).width + ellW <= maxW) lo = mid;
+            else hi = mid - 1;
+          }
+          return lo > 0 ? s.slice(0, lo) + ell : ell;
+        };
+
+        const padX = 10;
+        const lblStartX = 22;
+        const colGap = 12;
+        const metrics = rows.map((r) => ({
+          ...r,
+          lblW: ctx.measureText(r.label).width,
+          valW: ctx.measureText(r.val).width,
+        }));
+        let idealW = ctx.measureText(header).width + padX * 2;
+        for (const m of metrics) {
+          const rowW = lblStartX + m.lblW + colGap + m.valW + padX;
+          if (rowW > idealW) idealW = rowW;
+        }
+        const maxBoxW = Math.max(140, Math.floor(rect.width - 12));
+        const boxW = Math.min(maxBoxW, Math.ceil(idealW));
+        const boxH = 22 + metrics.length * 17 + 6;
+        let bx = hoverX + 12;
+        if (bx + boxW > rect.width - 6) bx = hoverX - 12 - boxW;
+        bx = Math.max(6, Math.min(Math.max(6, rect.width - boxW - 6), bx));
+        const by = Math.max(4, Math.min(Math.max(4, rect.height - boxH - 4), pad.top + 6));
 
         ctx.fillStyle = palette.tooltipBg;
         ctx.strokeStyle = palette.tooltipBorder;
@@ -421,15 +455,19 @@
         ctx.fillStyle = palette.tooltipText;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(header, bx + 10, by + 6);
-        rows.forEach((r, idx) => {
+        ctx.fillText(fitText(header, boxW - padX * 2), bx + padX, by + 6);
+        metrics.forEach((m, idx) => {
           const ry = by + 23 + idx * 17;
-          ctx.fillStyle = r.color;
+          ctx.fillStyle = m.color;
           ctx.beginPath();
           ctx.arc(bx + 13, ry + 5, 3.5, 0, Math.PI * 2);
           ctx.fill();
+          const maxLblW = Math.max(16, boxW - lblStartX - colGap - m.valW - padX);
           ctx.fillStyle = palette.tooltipText;
-          ctx.fillText(r.text, bx + 22, ry);
+          ctx.textAlign = "left";
+          ctx.fillText(fitText(m.label, maxLblW), bx + lblStartX, ry);
+          ctx.textAlign = "right";
+          ctx.fillText(m.val, bx + boxW - padX, ry);
         });
       }
     }

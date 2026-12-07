@@ -488,27 +488,67 @@
 
       const p = pts[idx];
       const line1 = '#' + p.refresh_id + ' · ' + (p.finished_at ? new Date(p.finished_at).toLocaleTimeString('zh-CN', { hour12: false }) : '');
-      const line2 = tr('耗时') + ': ' + durs[idx].toFixed(2) + ' ms';
-      const line3 = tr('有效率') + ': ' + rates[idx].toFixed(1) + '% (' + (p.valid_count ?? 0) + '/' + (p.total_count ?? 0) + ')';
+      const tipRows = [
+        { label: tr('耗时'), val: durs[idx].toFixed(2) + ' ms', color: durColor },
+        { label: tr('有效率'), val: rates[idx].toFixed(1) + '% (' + (p.valid_count ?? 0) + '/' + (p.total_count ?? 0) + ')', color: rateColor },
+      ];
       ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
-      const bw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width, ctx.measureText(line3).width) + 18;
+      // 仅超宽时按像素省略左侧标签，保护右侧数值完整显示
+      const fitText = (text, maxW) => {
+        const s = String(text ?? '');
+        if (maxW <= 0) return '';
+        if (ctx.measureText(s).width <= maxW) return s;
+        const ell = '…';
+        const ellW = ctx.measureText(ell).width;
+        if (ellW >= maxW) return '';
+        let lo = 0;
+        let hi = s.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (ctx.measureText(s.slice(0, mid)).width + ellW <= maxW) lo = mid;
+          else hi = mid - 1;
+        }
+        return lo > 0 ? s.slice(0, lo) + ell : ell;
+      };
+      const padX = 8;
+      const colGap = 10;
+      const metrics = tipRows.map(r => ({
+        ...r,
+        lblW: ctx.measureText(r.label).width,
+        valW: ctx.measureText(r.val).width,
+      }));
+      let idealW = ctx.measureText(line1).width + padX * 2;
+      for (const m of metrics) {
+        const rw = padX + m.lblW + colGap + m.valW + padX;
+        if (rw > idealW) idealW = rw;
+      }
+      const maxBoxW = Math.max(130, Math.floor(rect.width - 12));
+      const bw = Math.min(maxBoxW, Math.ceil(idealW));
       const bh = 54;
-      const bx = cx + 10 + bw > rect.width ? cx - 10 - bw : cx + 10;
-      const by = pad.top + 4;
+      let bx = cx + 10;
+      if (bx + bw > rect.width - 4) bx = cx - 10 - bw;
+      bx = Math.max(4, Math.min(Math.max(4, rect.width - bw - 4), bx));
+      const by = Math.max(4, Math.min(Math.max(4, rect.height - bh - 4), pad.top + 4));
       ctx.fillStyle = isDark ? 'rgba(8, 17, 33, 0.94)' : 'rgba(255, 255, 255, 0.96)';
       ctx.strokeStyle = isDark ? 'rgba(0, 229, 255, 0.45)' : 'rgba(148, 163, 184, 0.55)';
       ctx.beginPath();
-      ctx.roundRect(bx, by, bw, bh, 5);
+      if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 5);
+      else ctx.rect(bx, by, bw, bh);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = isDark ? '#e6f7ff' : '#0f172a';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(line1, bx + 8, by + 6);
-      ctx.fillStyle = durColor;
-      ctx.fillText(line2, bx + 8, by + 22);
-      ctx.fillStyle = rateColor;
-      ctx.fillText(line3, bx + 8, by + 37);
+      ctx.fillText(fitText(line1, bw - padX * 2), bx + padX, by + 6);
+      metrics.forEach((m, i) => {
+        const ry = by + 22 + i * 15;
+        const maxLblW = Math.max(16, bw - padX * 2 - colGap - m.valW);
+        ctx.fillStyle = m.color;
+        ctx.textAlign = 'left';
+        ctx.fillText(fitText(m.label, maxLblW), bx + padX, ry);
+        ctx.textAlign = 'right';
+        ctx.fillText(m.val, bx + bw - padX, ry);
+      });
     }
   }
 

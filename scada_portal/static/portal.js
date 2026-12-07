@@ -1859,26 +1859,29 @@
       const vStr = `${fmtChartAxisVal(best[1])}${slot?.unit ? " " + slot.unit : ""}`;
       const labelText = `${tStr}  ${vStr}`;
       ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
+      const maxBoxW = Math.max(110, Math.floor(w - 12));
       const tw = ctx.measureText(labelText).width;
-      const boxW = tw + 14;
+      const boxW = Math.min(maxBoxW, Math.ceil(tw + 14));
       const boxH = 20;
       let bx = px + 8;
-      if (bx + boxW > w - 6) bx = px - boxW - 8;
-      bx = Math.max(pad.left + 2, bx);
-      const by = Math.max(4, Math.min(baseLineY - boxH - 4, py - boxH / 2));
+      if (bx + boxW > w - 4) bx = px - boxW - 8;
+      bx = Math.max(4, Math.min(Math.max(4, w - boxW - 4), bx));
+      const maxBy = Math.max(4, Math.min(h - boxH - 4, baseLineY - boxH - 4));
+      const by = Math.max(4, Math.min(maxBy, py - boxH / 2));
 
       ctx.fillStyle = pal.tooltipBg;
       ctx.strokeStyle = pal.tooltipBorder;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(bx, by, boxW, boxH, 4);
+      if (ctx.roundRect) ctx.roundRect(bx, by, boxW, boxH, 4);
+      else ctx.rect(bx, by, boxW, boxH);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = pal.tooltipText;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(labelText, bx + 7, by + boxH / 2 + 0.5);
+      ctx.fillText(labelText, bx + 7, by + boxH / 2 + 0.5, boxW - 14);
       ctx.restore();
     }
   }
@@ -4249,10 +4252,44 @@
       const d = new Date(snapTs);
       const timeStr = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
       const lineH = 15;
-      const boxW = 152;
-      const boxH = 22 + rows.length * lineH;
-      const bx = hoverX + 10 + boxW > W - 4 ? Math.max(padL + 2, hoverX - boxW - 10) : hoverX + 10;
-      const by = padT + 2;
+      ctx.font = "10.5px 'JetBrains Mono', Consolas, monospace";
+      // 仅超宽时按像素省略左侧名称，保证右侧数值完整显示
+      const fitText = (text, maxW) => {
+        const s = String(text ?? "");
+        if (maxW <= 0) return "";
+        if (ctx.measureText(s).width <= maxW) return s;
+        const ell = "…";
+        const ellW = ctx.measureText(ell).width;
+        if (ellW >= maxW) return "";
+        let lo = 0;
+        let hi = s.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (ctx.measureText(s.slice(0, mid)).width + ellW <= maxW) lo = mid;
+          else hi = mid - 1;
+        }
+        return lo > 0 ? s.slice(0, lo) + ell : ell;
+      };
+      const padX = 8;
+      const lblStartX = 18;
+      const colGap = 10;
+      const rowMetrics = rows.map((r) => ({
+        ...r,
+        lblW: ctx.measureText(r.label).width,
+        valW: ctx.measureText(r.val).width,
+      }));
+      let idealW = ctx.measureText(timeStr).width + padX * 2;
+      for (const m of rowMetrics) {
+        const rw = lblStartX + m.lblW + colGap + m.valW + padX;
+        if (rw > idealW) idealW = rw;
+      }
+      const maxBoxW = Math.max(140, Math.floor(W - 12));
+      const boxW = Math.min(maxBoxW, Math.ceil(idealW));
+      const boxH = 22 + rowMetrics.length * lineH;
+      let bx = hoverX + 10;
+      if (bx + boxW > W - 4) bx = hoverX - boxW - 10;
+      bx = Math.max(4, Math.min(Math.max(4, W - boxW - 4), bx));
+      const by = Math.max(4, Math.min(Math.max(4, H - boxH - 4), padT + 2));
 
       ctx.fillStyle = pal.tipBg;
       ctx.strokeStyle = pal.tipBorder;
@@ -4263,23 +4300,23 @@
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = "10.5px 'JetBrains Mono', Consolas, monospace";
       ctx.fillStyle = pal.axis;
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      ctx.fillText(timeStr, bx + 8, by + 5);
+      ctx.fillText(fitText(timeStr, boxW - padX * 2), bx + padX, by + 5);
 
-      rows.forEach((r, i) => {
+      rowMetrics.forEach((m, i) => {
         const ry = by + 20 + i * lineH;
-        ctx.fillStyle = r.color;
+        ctx.fillStyle = m.color;
         ctx.beginPath();
         ctx.arc(bx + 11, ry + 6, 3, 0, Math.PI * 2);
         ctx.fill();
+        const maxLblW = Math.max(16, boxW - lblStartX - colGap - m.valW - padX);
         ctx.fillStyle = pal.text;
         ctx.textAlign = "left";
-        ctx.fillText(r.label.slice(0, 10), bx + 18, ry);
+        ctx.fillText(fitText(m.label, maxLblW), bx + lblStartX, ry);
         ctx.textAlign = "right";
-        ctx.fillText(r.val, bx + boxW - 8, ry);
+        ctx.fillText(m.val, bx + boxW - padX, ry);
       });
     }
   }
@@ -5006,10 +5043,44 @@
 
       const d = new Date(snapT);
       const timeStr = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-      const boxW = 154;
-      const boxH = 22 + tipRows.length * 15;
-      const bx = sx + 10 + boxW > W - padR ? Math.max(padL + 2, sx - boxW - 10) : sx + 10;
-      const by = padT + 2;
+      ctx.font = "10.5px 'JetBrains Mono', Consolas, monospace";
+      // 仅超宽时按像素省略左侧名称，保证右侧数值完整显示
+      const fitText = (text, maxW) => {
+        const s = String(text ?? "");
+        if (maxW <= 0) return "";
+        if (ctx.measureText(s).width <= maxW) return s;
+        const ell = "…";
+        const ellW = ctx.measureText(ell).width;
+        if (ellW >= maxW) return "";
+        let lo = 0;
+        let hi = s.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (ctx.measureText(s.slice(0, mid)).width + ellW <= maxW) lo = mid;
+          else hi = mid - 1;
+        }
+        return lo > 0 ? s.slice(0, lo) + ell : ell;
+      };
+      const padX = 8;
+      const lblStartX = 18;
+      const colGap = 10;
+      const tipMetrics = tipRows.map((r) => ({
+        ...r,
+        lblW: ctx.measureText(r.label).width,
+        valW: ctx.measureText(r.val).width,
+      }));
+      let idealW = ctx.measureText(timeStr).width + padX * 2;
+      for (const m of tipMetrics) {
+        const rw = lblStartX + m.lblW + colGap + m.valW + padX;
+        if (rw > idealW) idealW = rw;
+      }
+      const maxBoxW = Math.max(140, Math.floor(W - 12));
+      const boxW = Math.min(maxBoxW, Math.ceil(idealW));
+      const boxH = 22 + tipMetrics.length * 15;
+      let bx = sx + 10;
+      if (bx + boxW > W - 4) bx = sx - boxW - 10;
+      bx = Math.max(4, Math.min(Math.max(4, W - boxW - 4), bx));
+      const by = Math.max(4, Math.min(Math.max(4, H - boxH - 4), padT + 2));
       ctx.fillStyle = pal.tipBg;
       ctx.strokeStyle = pal.tipBorder;
       ctx.lineWidth = 1;
@@ -5019,22 +5090,22 @@
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = "10.5px 'JetBrains Mono', Consolas, monospace";
       ctx.fillStyle = pal.axis;
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      ctx.fillText(timeStr, bx + 8, by + 5);
-      tipRows.forEach((r, idx) => {
+      ctx.fillText(fitText(timeStr, boxW - padX * 2), bx + padX, by + 5);
+      tipMetrics.forEach((m, idx) => {
         const ry = by + 20 + idx * 15;
-        ctx.fillStyle = r.color;
+        ctx.fillStyle = m.color;
         ctx.beginPath();
         ctx.arc(bx + 11, ry + 6, 3, 0, Math.PI * 2);
         ctx.fill();
+        const maxLblW = Math.max(16, boxW - lblStartX - colGap - m.valW - padX);
         ctx.fillStyle = pal.text;
         ctx.textAlign = "left";
-        ctx.fillText(r.label.slice(0, 8), bx + 18, ry);
+        ctx.fillText(fitText(m.label, maxLblW), bx + lblStartX, ry);
         ctx.textAlign = "right";
-        ctx.fillText(r.val, bx + boxW - 8, ry);
+        ctx.fillText(m.val, bx + boxW - padX, ry);
       });
     }
   }
@@ -5959,24 +6030,28 @@
     const rowsHtml = list.map((s) => {
       const raw = b.has_data ? b[s.key] : null;
       const valTxt = raw != null ? `${fmtNum(raw, s.unit === "%" ? 1 : 2)} ${s.unit}` : "—";
-      return `<div class="st-tt-row"><span class="st-tt-lbl"><span class="st-leg-swatch${s.type === "line" ? " is-line" : ""}" style="background:${s.color}"></span>${esc(tr(s.label))}</span><span class="st-tt-val">${esc(valTxt)}</span></div>`;
+      return `<div class="st-tt-row"><span class="st-tt-lbl"><span class="st-leg-swatch${s.type === "line" ? " is-line" : ""}" style="background:${s.color}"></span><span class="st-tt-lbl-txt">${esc(tr(s.label))}</span></span><span class="st-tt-val">${esc(valTxt)}</span></div>`;
     }).join("");
     const extraHead = b.has_data ? `${b.sample_minutes} ${esc(tr("分"))}` : esc(tr("无采样"));
     const drillRow = drillable
-      ? `<div class="st-tt-row" style="margin-top:3px;border-top:1px solid var(--border-color);padding-top:3px"><span class="st-tt-lbl" style="color:var(--accent)">${esc(tr("点击下钻"))}</span><span class="st-tt-val" style="color:var(--accent)">${esc(b.drill_anchor)}</span></div>`
+      ? `<div class="st-tt-row" style="margin-top:3px;border-top:1px solid var(--border-color);padding-top:3px"><span class="st-tt-lbl" style="color:var(--accent)"><span class="st-tt-lbl-txt">${esc(tr("点击下钻"))}</span></span><span class="st-tt-val" style="color:var(--accent)">${esc(b.drill_anchor)}</span></div>`
       : "";
     tooltip.innerHTML = `<div class="st-tt-head"><span>${esc(b.label)}</span><span style="color:var(--text-secondary);font-weight:400">${extraHead}</span></div>${rowsHtml}${drillRow}`;
     tooltip.hidden = false;
 
     const wRect = wrap.getBoundingClientRect();
+    // 测宽前先复位坐标并按容器宽设上限，避免旧位置挤压导致测量失真
+    tooltip.style.left = "0px";
+    tooltip.style.top = "0px";
+    tooltip.style.maxWidth = `${Math.max(168, Math.floor(wRect.width - 16))}px`;
     const ttW = tooltip.offsetWidth || 190;
     const ttH = tooltip.offsetHeight || 120;
     let left = clientX - wRect.left + 14;
     if (left + ttW > wRect.width - 6) left = clientX - wRect.left - ttW - 14;
-    left = Math.max(6, left);
+    left = Math.max(6, Math.min(Math.max(6, wRect.width - ttW - 6), left));
     let top = clientY - wRect.top - 12;
     if (top + ttH > wRect.height - 6) top = wRect.height - ttH - 6;
-    top = Math.max(6, top);
+    top = Math.max(6, Math.min(Math.max(6, wRect.height - ttH - 6), top));
     tooltip.style.left = `${Math.round(left)}px`;
     tooltip.style.top = `${Math.round(top)}px`;
   }
