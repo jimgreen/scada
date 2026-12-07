@@ -228,7 +228,7 @@ class TestScdfeDControls(unittest.TestCase):
         self.assertEqual(r1["dispatched"], 2)
         self.assertEqual(r1["pending"], 2)
 
-        # 检查 scdfe_c.db 已收到严格单调递增指令并递增 _version
+        # 检查 scdfe_c.db 已收到严格单调递增指令，且不改变配置乐观锁 _version
         with closing(sqlite3.connect(self.src_db)) as ccon:
             yk_row = ccon.execute(
                 "SELECT value, cmd_time, status, _version FROM fes_yk_define WHERE rtu_id=3 AND pnt_no=1"
@@ -239,9 +239,9 @@ class TestScdfeDControls(unittest.TestCase):
         self.assertEqual(yk_row[0], 1)
         self.assertGreater(yk_row[1], 0)
         self.assertEqual(yk_row[2], 0)
-        self.assertEqual(yk_row[3], 2)
+        self.assertEqual(yk_row[3], 1)
         self.assertAlmostEqual(yt_row[0], 88.5)
-        self.assertEqual(yt_row[3], 2)
+        self.assertEqual(yt_row[3], 1)
 
         # 模拟 scdfe_c 回执：YK 执行成功(status=1)，YT 执行失败(status=3)
         with closing(sqlite3.connect(self.src_db)) as ccon:

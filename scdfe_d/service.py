@@ -3391,18 +3391,12 @@ class DeviceStore:
                     if cur_cmd > cur_ack:
                         raise ApiError(409, f"源测点 RTU={rtu_id} 点号={pnt_no} 存在未完成指令，请等待回执")
                     dispatch_ms = max(int(time.time() * 1000), cur_cmd + 1, cur_ack + 1)
-                    if "_version" in cols:
-                        con.execute(
-                            f"UPDATE {table} SET value=?, cmd_time=?, status=0, "
-                            "_version=COALESCE(_version, 0)+1 WHERE rtu_id=? AND pnt_no=?",
-                            (value, dispatch_ms, int(rtu_id), int(pnt_no)),
-                        )
-                    else:
-                        con.execute(
-                            f"UPDATE {table} SET value=?, cmd_time=?, status=0 "
-                            "WHERE rtu_id=? AND pnt_no=?",
-                            (value, dispatch_ms, int(rtu_id), int(pnt_no)),
-                        )
+                    # 正常控调指令下发仅写运行态指令字段，不递增源库配置乐观锁 _version
+                    con.execute(
+                        f"UPDATE {table} SET value=?, cmd_time=?, status=0 "
+                        "WHERE rtu_id=? AND pnt_no=?",
+                        (value, dispatch_ms, int(rtu_id), int(pnt_no)),
+                    )
                     return dict(
                         dispatch_ms=dispatch_ms,
                         source_database=source_db,
