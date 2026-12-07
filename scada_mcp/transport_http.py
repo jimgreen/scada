@@ -22,6 +22,7 @@ import uuid
 import config
 from core.network_limits import LISTEN_BACKLOG
 from core.web_http import browser_safe
+from core.web_tls import wrap_http_server_tls
 from scada_mcp.context import ScadaMcpContext
 from scada_mcp.protocol import McpServer
 
@@ -284,10 +285,18 @@ def make_http_server(
     mcp: McpServer,
     ctx: ScadaMcpContext,
     auth_token: str | None = None,
+    ssl_cert: str | None = None,
+    ssl_key: str | None = None,
 ) -> McpHttpServer:
     resolved_host = config.get_host(host)
     if port == 0 and not isinstance(port, bool):
         resolved_port = 0
     else:
         resolved_port = config.get_port("mcp", override=port)
-    return McpHttpServer((resolved_host, resolved_port), mcp=mcp, ctx=ctx, auth_token=auth_token)
+    server = McpHttpServer((resolved_host, resolved_port), mcp=mcp, ctx=ctx, auth_token=auth_token)
+    try:
+        wrap_http_server_tls(server, ssl_cert, ssl_key)
+    except Exception:
+        server.server_close()
+        raise
+    return server

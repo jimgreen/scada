@@ -178,13 +178,13 @@ def render_workbench(data: bytes, module: str, filename: str) -> bytes:
     default_theme = 'sci-fi-cyan" data-color-scheme="dark' if module == "d" else 'minimalist-light" data-color-scheme="light'
     html = html.replace("<html ", f'<html data-theme="{default_theme}" ', 1)
     html = html.replace("<head>", '<head><script src="/static/audit-client.js"></script>', 1)
-    head_extra = '<link rel="stylesheet" href="/static/workbench.css"><link rel="stylesheet" href="/static/database-selector.css"><link rel="stylesheet" href="/static/file-export.css?v=3"><link rel="stylesheet" href="/static/time-window.css?v=1">'
+    head_extra = '<link rel="stylesheet" href="/static/workbench.css"><link rel="stylesheet" href="/static/database-selector.css"><link rel="stylesheet" href="/static/file-export.css?v=4"><link rel="stylesheet" href="/static/time-window.css?v=1">'
     if "/static/ui-theme.css" not in html:
         head_extra += '<link rel="stylesheet" href="/static/ui-theme.css">'
     if "/static/ui-i18n.js" not in html:
         head_extra += '<script defer src="/static/ui-i18n.js"></script>'
     head_extra += (
-        '<script src="/static/file-export.js?v=3"></script>'
+        '<script src="/static/file-export.js?v=4"></script>'
         '<script src="/static/time-window.js?v=3"></script>'
         '<script defer src="/static/database-selector.js"></script>'
         '<script defer src="/static/workbench.js"></script>'

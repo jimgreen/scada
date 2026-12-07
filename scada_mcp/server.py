@@ -19,6 +19,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import config
+from core.web_tls import add_tls_arguments
 from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_mcp import SERVER_NAME, __version__
 from scada_mcp.context import ScadaMcpContext
@@ -121,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--direct-only", action="store_true", help="禁用 HTTP 桥接，仅直连本地 SQLite 工作区")
     parser.add_argument("--log-level", default="WARNING", choices=("DEBUG", "INFO", "WARNING", "ERROR"), help="日志级别（严格输出到 stderr）")
     add_workspace_arguments(parser)
+    add_tls_arguments(parser)
     args = parser.parse_args(argv)
 
     # 日志必须走 stderr，绝不能向 stdout 输出非 JSON-RPC 内容
@@ -154,12 +156,15 @@ def main(argv: list[str] | None = None) -> int:
         mcp=mcp,
         ctx=ctx,
         auth_token=args.auth_token or None,
+        ssl_cert=args.ssl_cert,
+        ssl_key=args.ssl_key,
     )
     bind_host = server.server_address[0]
+    scheme = "https" if getattr(server, "tls_enabled", False) else "http"
     sys.stderr.write(
-        f"SCADA MCP Streamable HTTP listening on http://{bind_host}:{server.server_port}/mcp "
+        f"SCADA MCP Streamable HTTP listening on {scheme}://{bind_host}:{server.server_port}/mcp "
         f"(workspace={ctx.workspace_root}, scene={ctx.runtime_name}/{ctx.scene_name}, "
-        f"health=http://{bind_host}:{server.server_port}/health, "
+        f"health={scheme}://{bind_host}:{server.server_port}/health, "
         f"tools={mcp.summary['tools_count']}, resources={mcp.summary['resources_count']}, "
         f"prompts={mcp.summary['prompts_count']}, read_only={ctx.read_only}, allow_control={ctx.allow_control})\n"
     )

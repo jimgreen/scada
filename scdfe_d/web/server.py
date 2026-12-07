@@ -21,6 +21,7 @@ from core.web_database import (
     selected_database,
     selection_file,
 )
+from core.web_tls import add_tls_arguments, wrap_http_server_tls
 from core.workspace_paths import add_workspace_arguments
 from core import operation_audit as audit
 from core.scdfe_logger import ScdfeLogger
@@ -482,13 +483,19 @@ class DeviceHTTPServer(DatabaseSelectionMixin, ThreadingHTTPServer):
             self._resources.close()
 
 
-def make_server(host=None, port=None, **kwargs):
+def make_server(host=None, port=None, *, ssl_cert=None, ssl_key=None, **kwargs):
     resolved_host = config.get_host(host)
     if port == 0 and not isinstance(port, bool):
         resolved_port = 0
     else:
         resolved_port = config.get_port("scdfe_d", override=port)
-    return DeviceHTTPServer((resolved_host, resolved_port), **kwargs)
+    server = DeviceHTTPServer((resolved_host, resolved_port), **kwargs)
+    try:
+        wrap_http_server_tls(server, ssl_cert, ssl_key)
+    except Exception:
+        server.server_close()
+        raise
+    return server
 
 
 def main(argv=None):
@@ -506,6 +513,7 @@ def main(argv=None):
     )
     parser.add_argument("--db", type=Path, default=None, help="数据库路径（相对于工作区根目录）；省略时按三参数或Web选择定位")
     add_workspace_arguments(parser)
+    add_tls_arguments(parser)
     parser.add_argument(
         "--source", type=str, default=None, help="源 FES 数据库相对路径，省略时默认优先同级 ../fes/scdfe_c.db，其次同目录 scdfe_c.db"
     )
@@ -524,6 +532,8 @@ def main(argv=None):
         db_path=database,
         workspace_root=workspace_root,
         selection_path=preference,
+        ssl_cert=args.ssl_cert,
+        ssl_key=args.ssl_key,
     )
     try:
         if args.source:
@@ -533,8 +543,9 @@ def main(argv=None):
         if args.collect:
             server.collector.start()
         bind_host, bind_port = server.server_address[0], server.server_port
+        scheme = "https" if getattr(server, "tls_enabled", False) else "http"
         print(
-            f"scdfe_d WEB: http://{bind_host}:{bind_port}/ "
+            f"scdfe_d WEB: {scheme}://{bind_host}:{bind_port}/ "
             f"(workspace={workspace_root}, db={database})",
             flush=True,
         )

@@ -19,6 +19,7 @@ import config
 from core.network_limits import LISTEN_BACKLOG
 from core.web_http import BaseScadaHandlerMixin, browser_safe, encode_json, load_static, prepare_response
 from core.web_workbench import ASSET_DIR as SHARED_ASSET_DIR
+from core.web_tls import add_tls_arguments, wrap_http_server_tls
 from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_portal.service import PortalService
 
@@ -794,6 +795,8 @@ def make_server(
     history_db: Path | str | None = None,
     sample_interval_sec: float = 5.0,
     enable_sampler: bool = True,
+    ssl_cert: Path | str | None = None,
+    ssl_key: Path | str | None = None,
 ) -> PortalServer:
     resolved_host = config.get_host(host)
     if port == 0 and not isinstance(port, bool):
@@ -813,7 +816,13 @@ def make_server(
         sample_interval_sec=sample_interval_sec,
         enable_sampler=enable_sampler,
     )
-    return PortalServer((resolved_host, resolved_port), PortalHandler, service=service)
+    server = PortalServer((resolved_host, resolved_port), PortalHandler, service=service)
+    try:
+        wrap_http_server_tls(server, ssl_cert, ssl_key)
+    except Exception:
+        server.server_close()
+        raise
+    return server
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -831,6 +840,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--sample-interval", type=float, default=5.0, help="设备日曲线采样周期（秒）")
     add_workspace_arguments(parser)
+    add_tls_arguments(parser)
     args = parser.parse_args(argv)
     workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
 
@@ -842,9 +852,13 @@ def main(argv: list[str] | None = None) -> int:
         runtime_name=runtime_name,
         scene_name=scene_name,
         sample_interval_sec=args.sample_interval,
+        ssl_cert=args.ssl_cert,
+        ssl_key=args.ssl_key,
     )
+    scheme = "https" if getattr(server, "tls_enabled", False) else "http"
     LOG.info(
-        "SCADA Portal listening on http://%s:%s (workspace=%s, scene=%s/%s)",
+        "SCADA Portal listening on %s://%s:%s (workspace=%s, scene=%s/%s)",
+        scheme,
         server.server_address[0],
         server.server_port,
         workspace_root,
