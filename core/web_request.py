@@ -64,7 +64,12 @@ class RequestBodyMixin:
         if self.command in {"GET", "HEAD"}:
             return
         origin = self.headers.get("Origin")
-        if self.headers.get("Sec-Fetch-Site") == "cross-site" or (origin and origin != "http://" + host):
+        scheme = "https" if getattr(self.server, "tls_enabled", False) else "http"
+        allowed_origins = {f"{scheme}://{host}"} if host else set()
+        forwarded_proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if host and forwarded_proto in {"http", "https"}:
+            allowed_origins.add(f"{forwarded_proto}://{host}")
+        if self.headers.get("Sec-Fetch-Site") == "cross-site" or (origin and origin not in allowed_origins):
             raise ApiError(403, "请求来源不被允许", code="forbidden")
         if self.headers.get_all("Transfer-Encoding"):
             raise ApiError(400, "不支持分块请求体")
