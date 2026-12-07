@@ -106,7 +106,7 @@ def register_resources(server: McpServer, ctx: ScadaMcpContext) -> None:
     def _manual_summary() -> str:
         return (
             "# 南极秦岭站综合能量管理系统（SCADA）MCP 服务概览\n\n"
-            f"- 当前工作区：`{ctx.workspace_root}`（场景 `{ctx.runtime_name}/{ctx.scene_name}`）\n"
+            f"- 当前工作区：`{ctx.workspace_root}`（场景 `{ctx.scene_name}/{ctx.runtime_name}`）\n"
             f"- 权限策略：`read_only={ctx.read_only}`，`allow_control={ctx.allow_control}`\n"
             "- 核心架构：前置四遥库 `scdfe_c.db` -> 设备量测宽表 `scdfe_d.db`（8980）-> 门户分级历史与监控库 `scada_portal_history.db`（8981）\n"
             "- 数据原则：**零造假原则**——未接入传感器或空白采集时段严格返回 `null` / `—`，不编造估算值。\n"

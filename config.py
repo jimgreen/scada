@@ -171,18 +171,27 @@ class BaseRuntimeConfig:
         return self.ports_dict.get(key, self.port)
 
     @property
-    def runtime_dir(self) -> Path:
-        return self.workspace / self.runtime if self.runtime else self.workspace
-
-    @property
-    def scene_dir(self) -> Path:
-        base = self.runtime_dir
-        target = Path(os.path.abspath(base / self.scene)) if self.scene else base
+    def scene_root_dir(self) -> Path:
+        target = Path(os.path.abspath(self.workspace / self.scene)) if self.scene else self.workspace
         try:
             target.relative_to(self.workspace)
         except ValueError as exc:
             raise ValueError(f"scene 路径不能超出 workspace 根目录：{self.scene!r}") from exc
         return target
+
+    @property
+    def runtime_dir(self) -> Path:
+        base = self.scene_root_dir
+        target = Path(os.path.abspath(base / self.runtime)) if self.runtime else base
+        try:
+            target.relative_to(self.workspace)
+        except ValueError as exc:
+            raise ValueError(f"runtime 路径不能超出 workspace 根目录：{self.runtime!r}") from exc
+        return target
+
+    @property
+    def scene_dir(self) -> Path:
+        return self.runtime_dir
 
     @property
     def sqldb_dir(self) -> Path:

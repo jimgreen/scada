@@ -409,7 +409,7 @@ def build_manual_html() -> str:
         "an_gen": shot_figure("09_analytics_gen.jpg", "图 3-10 专项分析（源荷特性）：风速-风电与辐照-光伏真实历史散点图，以及单机实时出力条"),
         "an_storage": shot_figure("10_analytics_storage.jpg", "图 3-11 专项分析（储能与氢能）：8 套电化学储能均衡条、氢能工艺 SVG 实时流向与 24h 走势"),
         "an_multi": shot_figure("11_analytics_multi.jpg", "图 3-12 专项分析（多测点小多图）：左侧勾选最多 8 项测点，右侧独立子图同轴并列联动读数"),
-        "powerflow": shot_figure("12_powerflow.jpg", "图 3-13 潮流图：真实 qinling.svg 一次接线图、支路动态潮流箭头、实时量测与左下角小地图"),
+        "powerflow": shot_figure("12_powerflow.jpg", "图 3-13 潮流图：真实 devices.svg 一次接线图、支路动态潮流箭头、实时量测与左下角小地图"),
         "devices": shot_figure("13_devices.jpg", "图 3-14 设备图：全站 222 台设备分类台账、实时量测、限值修改与就地控调"),
         "device_trend": shot_figure("27_device_trend.jpg", "图 3-15 设备图（单机历史曲线与昨日同比）：支持选日期、昨日同比、自动双轴、1h–24h 窗与 CSV 导出"),
         "alarms": shot_figure("14_alarms.jpg", "图 3-16 告警中心：活动/历史告警筛选、按 RTU 折叠、隐藏挂牌、确认留痕与 CSV 导出"),
@@ -1385,7 +1385,7 @@ def build_manual_html() -> str:
         </div>
         <div class="feat-card">
           <strong>2. 没数就画横杠，绝不编假数糊弄人</strong>
-          <p>所有数字都直接从现场 SQLite 库和真实一次接线图 <code>qinling.svg</code> 里来。哪个传感器没接上、哪天没开采集，界面就干干净净显示 <code>—</code>，曲线直接断开留白，绝不拿 0 或模拟数顶替。</p>
+          <p>所有数字都直接从现场 SQLite 库和真实一次接线图 <code>devices.svg</code> 里来。哪个传感器没接上、哪天没开采集，界面就干干净净显示 <code>—</code>，曲线直接断开留白，绝不拿 0 或模拟数顶替。</p>
         </div>
         <div class="feat-card">
           <strong>3. 纯离线单机可跑，零外网依赖</strong>
@@ -1407,7 +1407,7 @@ def build_manual_html() -> str:
 
       <!-- 2. 总体架构与数据流 -->
       <h2 id="sec-2" class="page-break">2. 软件怎么搭的、数据怎么流</h2>
-      <p>这套系统不用装 MySQL 或 Redis 这类重型数据库，核心就是三张分工明确的 SQLite 文件库，加上两份只读静态资料（设备模型库 <code>devices.db</code> 和一次接线图 <code>qinling.svg</code>），整条链路一眼就能顺下来：</p>
+      <p>这套系统不用装 MySQL 或 Redis 这类重型数据库，核心就是三张分工明确的 SQLite 文件库，加上两份只读静态资料（设备模型库 <code>devices.db</code> 和一次接线图 <code>devices.svg</code>），整条链路一眼就能顺下来：</p>
       <ol>
         <li>前置通信程序把现场 IEC-104 / Modbus 采上来的四遥原始点写进 <strong><code>scdfe_c.db</code></strong>；</li>
         <li><strong><code>scdfe_d</code>（8980 端口）</strong> 按设定周期（默认 5 秒）从 <code>scdfe_c.db</code> 读数，按点表换算成工程值、算好质量字和越限状态，存进按设备分类的实体宽表 <strong><code>scdfe_d.db</code></strong>；遥控/遥调指令也是通过它校验闭锁后再交给前置执行；</li>
@@ -1429,7 +1429,7 @@ def build_manual_html() -> str:
           <text x="97" y="140" text-anchor="middle" font-size="11" fill="#475569">额定容量 / 切出风速 / 油耗</text>
 
           <rect x="14" y="172" width="166" height="58" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
-          <text x="97" y="196" text-anchor="middle" font-size="12.5" font-weight="700" fill="#78350f">一次接线图 qinling.svg</text>
+          <text x="97" y="196" text-anchor="middle" font-size="12.5" font-weight="700" fill="#78350f">一次接线图 devices.svg</text>
           <text x="97" y="216" text-anchor="middle" font-size="11" fill="#92400e">真实支路拓扑与量测槽位</text>
 
           <rect x="236" y="34" width="186" height="106" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.6"/>
@@ -1548,7 +1548,7 @@ def build_manual_html() -> str:
       __SHOT_AN_MULTI__
 
       <h3 id="sec-3-8" class="page-break">3.8 潮流图（地址 <code>/powerflow</code>，快捷键 <code>5</code>）</h3>
-      <p>直接拿站里的真实一次系统矢量图 <code>qinling.svg</code> 往上贴实时数据，跟平时画的电气接线图一模一样：</p>
+      <p>直接拿站里的真实一次系统矢量图 <code>devices.svg</code> 往上贴实时数据，跟平时画的电气接线图一模一样：</p>
       <ul>
         <li><strong>看大图不费劲</strong>：滚轮对着光标缩放、左键拖着走、点「适应」一键回全图、勾「仅异常/分闸」快速高亮问题设备，左下角小地图能拖框定位。</li>
         <li><strong>潮流方向会动</strong>：支路箭头方向按真实有功正负实时流动，送电还是倒送一眼就明。</li>
@@ -1786,8 +1786,8 @@ py -3.11 -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspa
 
 # 4. 跑一遍全量 29 项自动化回归测试（改代码后推荐跑）
 py -3.11 -m unittest tests.test_ai_harness tests.test_scada_mcp tests.test_scada_portal tests.test_scdfe_d_controls tests.test_scdfe_d_interval -v</code></pre>
-      <pre><code>&lt;workspace_root&gt;/&lt;runtime_name&gt;/&lt;scene_name&gt;/
-├── model/qinling.svg                  # 站里的一次系统矢量接线图
+      <pre><code>&lt;workspace_root&gt;/&lt;scene_name&gt;/&lt;runtime_name&gt;/
+├── model/devices.svg                  # 站里的一次系统矢量接线图
 └── sqldb/
     ├── fes/scdfe_c.db                 # 前置四遥源库（只读）
     ├── model/devices.db               # 静态设备参数与额定容量库
@@ -1935,7 +1935,7 @@ def main(argv: list[str] | None = None) -> int:
     add_workspace_arguments(parser)
     args = parser.parse_args(argv)
     workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
-    print(f"[INFO] 当前目标配置: workspace={workspace_root}, scene={runtime_name}/{scene_name}")
+    print(f"[INFO] 当前目标配置: workspace={workspace_root}, scene={scene_name}/{runtime_name}")
 
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     html_text = build_manual_html()

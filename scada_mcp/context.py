@@ -163,7 +163,7 @@ class ScadaMcpContext:
                 elif self._portal_kwargs.get("d_db"):
                     d_db = Path(self._portal_kwargs["d_db"]).resolve()
                 else:
-                    d_db = self.workspace_root / self.runtime_name / self.scene_name / "sqldb" / "scada" / "scdfe_d.db"
+                    d_db = self.workspace_root / self.scene_name / self.runtime_name / "sqldb" / "scada" / "scdfe_d.db"
                 self._device_store = DeviceStore(
                     d_db,
                     workspace_root=self.workspace_root,

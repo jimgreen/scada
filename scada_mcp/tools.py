@@ -343,7 +343,7 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
             lambda: {
                 "status": "ok",
                 "module": "scada_portal",
-                "scene": f"{ctx.portal.runtime_name}/{ctx.portal.scene_name}",
+                "scene": f"{ctx.portal.scene_name}/{ctx.portal.runtime_name}",
                 "svg_ready": ctx.portal.svg_path.is_file(),
                 "c_db_ready": ctx.portal.c_db.is_file(),
                 "d_db_ready": ctx.portal.d_db.is_file(),
@@ -355,7 +355,7 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
         return {
             "mcp": {
                 "workspace_root": str(ctx.workspace_root),
-                "scene": f"{ctx.runtime_name}/{ctx.scene_name}",
+                "scene": f"{ctx.scene_name}/{ctx.runtime_name}",
                 "read_only": ctx.read_only,
                 "allow_control": ctx.allow_control,
                 "direct_only": ctx.direct_only,
@@ -941,7 +941,7 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
     server.register_tool(
         ToolDef(
             name="scada_get_powerflow_live",
-            description="获取真实一次接线图（qinling.svg）实时支路潮流方向、开关分合状态与设备实时运行状态；支持 only_abnormal=true 快速筛查异常/分闸设备。",
+            description="获取真实一次接线图（devices.svg）实时支路潮流方向、开关分合状态与设备实时运行状态；支持 only_abnormal=true 快速筛查异常/分闸设备。",
             input_schema={
                 "type": "object",
                 "properties": {

@@ -114,7 +114,7 @@ py -3.11 -B -m scada_mcp --transport http --host 127.0.0.1 --port 8982 --workspa
 | 设备潮流 | `scada_get_device_detail` | 只读 | 单台设备完整量测、限值、控调点与 `scdfe_d` 工程宽表参数 |
 | 设备潮流 | `scada_get_device_trend` | 只读 | 单台设备历史曲线与统计极值，支持 `compare=prev_day` 昨日同比 |
 | 设备潮流 | `scada_compare_trends` | 只读 | 最多 8 条跨设备测点曲线同轴对比与自动降采样 |
-| 设备潮流 | `scada_get_powerflow_live` | 只读 | 真实一次接线图（`qinling.svg`）实时支路潮流、分合闸与异常筛选 |
+| 设备潮流 | `scada_get_powerflow_live` | 只读 | 真实一次接线图（`devices.svg`）实时支路潮流、分合闸与异常筛选 |
 | 告警审计 | `scada_get_alarms` | 只读 | 查询当前活动告警（支持分类/确认态/关键字筛选及隐藏挂牌） |
 | 告警审计 | `scada_get_alarm_history` | 只读 | 查询持久化历史告警与恢复记录 |
 | 告警审计 | `scada_ack_alarms` | 运维写 | 带操作人与核查备注确认单条/多条/全部活动告警 |

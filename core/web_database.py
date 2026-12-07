@@ -216,9 +216,9 @@ class DatabaseSelectionMixin:
         relative = self.relative_database_path(current)
         directory = Path(relative).parent.as_posix() if relative else '.'
         ctx = infer_workspace_context(current, self._database_base_directory)
-        runtimes = list_runtimes(self._database_base_directory)
-        active_runtime = ctx['runtime_name'] or (runtimes[0] if runtimes else resolve_runtime_name())
-        scenes = list_scenes(self._database_base_directory, active_runtime) if active_runtime else []
+        scenes = list_scenes(self._database_base_directory)
+        active_scene = ctx['scene_name'] or (scenes[0] if scenes else resolve_scene_name())
+        runtimes = list_runtimes(self._database_base_directory, active_scene) if active_scene else []
         return dict(
             database=relative,
             role=self.database_role,
@@ -228,6 +228,8 @@ class DatabaseSelectionMixin:
             workspace_root=str(self._database_base_directory),
             runtime_name=ctx['runtime_name'],
             scene_name=ctx['scene_name'],
+            default_runtime_name=resolve_runtime_name(),
+            default_scene_name=resolve_scene_name(),
             sqldb_directory=ctx['sqldb_directory'],
             runtimes=runtimes,
             scenes=scenes,
@@ -236,16 +238,25 @@ class DatabaseSelectionMixin:
             remembered=self._database_selection_path is not None,
         )
 
-    def database_contexts(self, runtime_name=None):
-        """返回工作区下可供下拉选择的运行态列表及指定运行态对应的场景列表。"""
-        runtimes = list_runtimes(self._database_base_directory)
-        selected_runtime = runtime_name or (runtimes[0] if runtimes else None)
-        scenes = list_scenes(self._database_base_directory, selected_runtime) if selected_runtime else []
+    def database_contexts(self, scene_name=None, runtime_name=None):
+        """返回工作区下可供下拉选择的场景列表及指定场景对应的运行态列表。"""
+        scenes = list_scenes(self._database_base_directory)
+        ctx = infer_workspace_context(self.database_store().db_path, self._database_base_directory)
+        selected_scene = scene_name or ctx['scene_name'] or (scenes[0] if scenes else resolve_scene_name())
+        if scenes and selected_scene not in scenes:
+            selected_scene = scene_name if scene_name else scenes[0]
+        runtimes = list_runtimes(self._database_base_directory, selected_scene) if selected_scene else []
+        selected_runtime = (
+            runtime_name
+            if (runtime_name and runtime_name in runtimes)
+            else (runtimes[0] if runtimes else None)
+        )
         return dict(
             workspace_root=str(self._database_base_directory),
+            scene_name=selected_scene,
             runtime_name=selected_runtime,
-            runtimes=runtimes,
             scenes=scenes,
+            runtimes=runtimes,
             role_db_filename=ROLE_DB_FILENAMES.get(self.database_role, f'scdfe_{self.database_role}.db'),
         )
 
@@ -528,9 +539,12 @@ def handle_database(handler, parts, query, method):
             raise ApiError(400, '创建接口不接受查询参数')
         return handler._json(201, server.create_database_entry(handler._body(), directory=parts[-1] == 'mkdir'))
     if parts == ['api', 'database', 'contexts'] and method == 'GET':
-        if set(query) - {'runtime'}:
+        if set(query) - {'scene', 'runtime'}:
             raise ApiError(400, '未知上下文查询参数')
-        return handler._json(200, server.database_contexts(query.get('runtime')))
+        return handler._json(
+            200,
+            server.database_contexts(scene_name=query.get('scene'), runtime_name=query.get('runtime')),
+        )
     if parts == ['api', 'database', 'tree'] and method == 'GET':
         if set(query) - {'directory'}:
             raise ApiError(400, '未知目录查询参数')

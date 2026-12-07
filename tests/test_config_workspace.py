@@ -163,7 +163,7 @@ class ConfigWorkspaceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp) / "ws_srv"
-            d_db = ws / "realtime" / "qinling" / "sqldb" / "scada" / "scdfe_d.db"
+            d_db = ws / "qinling" / "realtime" / "sqldb" / "scada" / "scdfe_d.db"
             d_db.parent.mkdir(parents=True, exist_ok=True)
             with (
                 mock.patch.dict(os.environ, self._clean_env(), clear=True),

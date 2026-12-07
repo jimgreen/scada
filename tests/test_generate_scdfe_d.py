@@ -238,6 +238,23 @@ class GenerateScdfeDTests(unittest.TestCase):
         env_yc = {item["name"] for item in devices["Environment"]["yc"]}
         self.assertTrue({"wind_speed", "air_temp", "solar_irradiance", "air_pressure"} <= env_yc)
 
+    def test_scene_level_meas_fallback_in_scene_runtime_layout(self):
+        """验证 <workspace>/<scene>/<runtime> 布局下可回退查找 <workspace>/<scene>/model/devices.meas。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model_db = root / "qinling" / "realtime" / "sqldb" / "model" / "devices.db"
+            scene_meas = root / "qinling" / "model" / "devices.meas"
+            _create_rtdb_model_db(model_db)
+            write_default_meas_file(scene_meas)
+
+            cfg = app_config.resolve_config(workspace=root, runtime="realtime", scene="qinling", use_env=False)
+            self.assertEqual(cfg.scene_dir, (root / "qinling" / "realtime").resolve())
+            self.assertEqual(cfg.scene_root_dir, (root / "qinling").resolve())
+            self.assertEqual(resolve_model_path(cfg), model_db.resolve())
+            resolved_meas, exists = resolve_meas_path(cfg, model_db)
+            self.assertTrue(exists)
+            self.assertEqual(resolved_meas, scene_meas.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

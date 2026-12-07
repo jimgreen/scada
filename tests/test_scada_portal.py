@@ -33,7 +33,7 @@ class ScadaPortalTests(unittest.TestCase):
         self.c_db = self.root / "scdfe_c.db"
         self.d_db = self.root / "scdfe_d.db"
         self.model_db = self.root / "devices.db"
-        self.svg_path = self.root / "qinling.svg"
+        self.svg_path = self.root / "devices.svg"
         self.log_dir = self.root / "logs"
         self.hist_db = self.root / "history.db"
 
@@ -1093,6 +1093,22 @@ class ScadaPortalTests(unittest.TestCase):
         self.assertEqual(st_dlc, 200)
         self.assertIn("text/csv", ct_dlc)
         self.assertIn("去年同期总发电(kWh)", raw_dlc.decode("utf-8-sig"))
+
+    def test_resolve_svg_prefers_devices_svg_with_legacy_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model_dir = Path(tmp) / "model"
+            model_dir.mkdir(parents=True)
+            other_svg = model_dir / "alpha.svg"
+            other_svg.write_text("<svg/>", encoding="utf-8")
+            self.assertEqual(PortalService._resolve_svg(None, model_dir, "qinling"), other_svg)
+
+            legacy_svg = model_dir / "qinling.svg"
+            legacy_svg.write_text("<svg/>", encoding="utf-8")
+            self.assertEqual(PortalService._resolve_svg(None, model_dir, "qinling"), legacy_svg)
+
+            preferred_svg = model_dir / "devices.svg"
+            preferred_svg.write_text("<svg/>", encoding="utf-8")
+            self.assertEqual(PortalService._resolve_svg(None, model_dir, "qinling"), preferred_svg)
 
 
 if __name__ == "__main__":

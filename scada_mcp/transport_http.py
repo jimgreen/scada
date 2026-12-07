@@ -124,7 +124,7 @@ class _McpHttpHandler(BaseHTTPRequestHandler):
                 "status": "ok",
                 "transport": "streamable-http",
                 "endpoint": "/mcp",
-                "scene": f"{self.ctx.runtime_name}/{self.ctx.scene_name}",
+                "scene": f"{self.ctx.scene_name}/{self.ctx.runtime_name}",
                 "read_only": self.ctx.read_only,
                 "allow_control": self.ctx.allow_control,
                 "auth_required": bool(self.server.auth_token),

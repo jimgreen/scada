@@ -405,7 +405,7 @@ class PortalService:
         self.workspace_root = resolve_workspace_root(workspace_root)
         self.runtime_name = resolve_runtime_name(runtime_name)
         self.scene_name = resolve_scene_name(scene_name)
-        scene_dir = self.workspace_root / self.runtime_name / self.scene_name
+        scene_dir = self.workspace_root / self.scene_name / self.runtime_name
         sqldb_dir = scene_dir / "sqldb" / "scada"
         fes_sqldb_dir = scene_dir / "sqldb" / "fes"
         model_sqldb_dir = scene_dir / "sqldb" / "model"
@@ -510,9 +510,12 @@ class PortalService:
     def _resolve_svg(explicit: Path | str | None, model_dir: Path, scene_name: str) -> Path:
         if explicit:
             return Path(explicit).resolve()
-        preferred = model_dir / f"{scene_name}.svg"
+        preferred = model_dir / "devices.svg"
         if preferred.is_file():
             return preferred
+        legacy = model_dir / f"{scene_name}.svg"
+        if legacy.is_file():
+            return legacy
         if model_dir.is_dir():
             for candidate in sorted(model_dir.glob("*.svg")):
                 return candidate
@@ -1369,7 +1372,7 @@ class PortalService:
         result = {
             "timestamp": now_utc.isoformat(timespec="seconds"),
             "station_name": "南极秦岭站综合能量管理系统",
-            "scene": f"{self.runtime_name}/{self.scene_name}",
+            "scene": f"{self.scene_name}/{self.runtime_name}",
             "kpis": {
                 "running_days": hist_energy["running_days"],
                 "load_total_wkwh": round(hist_energy["load_total_wkwh"], 4),
@@ -2121,7 +2124,7 @@ class PortalService:
             },
             "coupling": ef_coupling,
             "sources": {
-                "scene": f"{self.runtime_name}/{self.scene_name}",
+                "scene": f"{self.scene_name}/{self.runtime_name}",
                 "model_db": self.model_db.name if self.model_db.is_file() else "—",
                 "d_db": self.d_db.name if self.d_db.is_file() else "—",
                 "c_db": self.c_db.name if self.c_db.is_file() else "—",

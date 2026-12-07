@@ -779,7 +779,7 @@
     });
   });
 
-  // ==================== 2. 潮流图（qinling.svg 实时刷新） ====================
+  // ==================== 2. 潮流图（devices.svg 实时刷新） ====================
   let pfMinimap = null;
   function applySvgTransform() {
     const stage = $("#pf-stage");

@@ -6,8 +6,9 @@
 2. 去掉旧版独立的 device / device_measurement / scada_point_mapping 关联表，
    直接将四遥量测组内嵌为设备宽表字段，每组均自带 rtu / pnt 关联列用于对接 scdfe_c；
 3. 各设备的四遥量测清单统一由 JSON 文件 ``model/devices.meas`` 定义
-   （如 ``D:\\qinling\\workspace\\realtime\\model\\devices.meas`` 或
-   ``<workspace>/<runtime>/<scene>/model/devices.meas``）；
+   （如 ``D:\\qinling\\workspace\\realtime\\model\\devices.meas``、
+   ``<workspace>/<scene>/model/devices.meas`` 或
+   ``<workspace>/<scene>/<runtime>/model/devices.meas``）；
 4. 按遥测（YC）、遥信（YX）、遥控（YK）、遥调（YT）四种类型区分不同的字段组与数据类型：
    - 遥测 YC（10 列）：<m> REAL, <m>_qual, <m>_pre REAL, <m>_time, <m>_notuse,
                        <m>_weight, <m>_rtu, <m>_pnt, <m>_max, <m>_min
@@ -649,8 +650,8 @@ def resolve_meas_path(
 
     查找顺序：
     1. 显式 --meas 参数；
-    2. <scene_dir>/model/devices.meas（当 scene 为空时即 <workspace>/<runtime>/model/devices.meas）；
-    3. <runtime_dir>/model/devices.meas；
+    2. <scene_dir>/model/devices.meas（完整路径为 <workspace>/<scene>/<runtime>/model/devices.meas；无 scene 时即 <workspace>/<runtime>/model/devices.meas）；
+    3. <scene_root_dir>/model/devices.meas（即 <workspace>/<scene>/model/devices.meas）；
     4. <model_path.parent>/devices.meas（即 sqldb/model/devices.meas）。
     """
     if explicit_meas is not None:
@@ -658,7 +659,7 @@ def resolve_meas_path(
         if candidate.is_absolute():
             p = candidate.resolve()
             return p, p.is_file()
-        for base in (cfg.scene_dir, cfg.runtime_dir, cfg.workspace, Path.cwd()):
+        for base in (cfg.scene_dir, cfg.scene_root_dir, cfg.workspace, Path.cwd()):
             p = (base / candidate).resolve()
             if p.is_file():
                 return p, True
@@ -666,9 +667,9 @@ def resolve_meas_path(
         return p, p.is_file()
 
     candidates: list[Path] = [cfg.scene_dir / "model" / "devices.meas"]
-    runtime_meas = cfg.runtime_dir / "model" / "devices.meas"
-    if runtime_meas not in candidates:
-        candidates.append(runtime_meas)
+    scene_root_meas = cfg.scene_root_dir / "model" / "devices.meas"
+    if scene_root_meas not in candidates:
+        candidates.append(scene_root_meas)
     sibling_meas = model_path.parent / "devices.meas"
     if sibling_meas not in candidates:
         candidates.append(sibling_meas)
@@ -689,7 +690,7 @@ def resolve_model_path(
         candidate = Path(explicit_model)
         if candidate.is_absolute():
             return candidate.resolve()
-        for base in (cfg.scene_dir, cfg.runtime_dir, cfg.workspace, Path.cwd()):
+        for base in (cfg.scene_dir, cfg.scene_root_dir, cfg.workspace, Path.cwd()):
             resolved = (base / candidate).resolve()
             if resolved.is_file():
                 return resolved
@@ -1145,7 +1146,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--meas",
         type=Path,
         default=None,
-        help="设备量测定义 JSON 文件路径（默认查找 <scene_dir>/model/devices.meas，如 D:\\qinling\\workspace\\realtime\\model\\devices.meas）",
+        help="设备量测定义 JSON 文件路径（默认查找 <scene_dir>/model/devices.meas，如 D:\\codex\\workspace\\qinling\\realtime\\model\\devices.meas）",
     )
     parser.add_argument(
         "--init-meas",

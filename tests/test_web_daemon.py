@@ -111,10 +111,10 @@ class ScadaWebDaemonTests(unittest.TestCase):
     def test_scdfe_d_portal_and_mcp_http_daemon_mode(self):
         with tempfile.TemporaryDirectory(prefix="scada-daemon-test-") as tmp_dir:
             ws = Path(tmp_dir)
-            (ws / "realtime" / "qinling" / "sqldb" / "scada").mkdir(parents=True, exist_ok=True)
-            (ws / "realtime" / "qinling" / "sqldb" / "fes").mkdir(parents=True, exist_ok=True)
-            (ws / "realtime" / "qinling" / "sqldb" / "model").mkdir(parents=True, exist_ok=True)
-            (ws / "realtime" / "qinling" / "model").mkdir(parents=True, exist_ok=True)
+            (ws / "qinling" / "realtime" / "sqldb" / "scada").mkdir(parents=True, exist_ok=True)
+            (ws / "qinling" / "realtime" / "sqldb" / "fes").mkdir(parents=True, exist_ok=True)
+            (ws / "qinling" / "realtime" / "sqldb" / "model").mkdir(parents=True, exist_ok=True)
+            (ws / "qinling" / "realtime" / "model").mkdir(parents=True, exist_ok=True)
 
             cases = (
                 (

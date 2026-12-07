@@ -54,7 +54,7 @@ def _parse_float(raw: str | None, name: str, *, default: float) -> float:
         raise ValueError(f"参数 {name} 必须为有限数值")
     return val
 
-# 允许内嵌 SVG 的 style 属性（例如 qinling.svg 中的 writing-mode / display），保持 script-src 严格为 'self'
+# 允许内嵌 SVG 的 style 属性（例如 devices.svg 中的 writing-mode / display），保持 script-src 严格为 'self'
 PORTAL_CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
@@ -526,7 +526,7 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 return self._json(200, {
                     "status": "ok",
                     "module": "scada_portal",
-                    "scene": f"{self.service.runtime_name}/{self.service.scene_name}",
+                    "scene": f"{self.service.scene_name}/{self.service.runtime_name}",
                     "svg_ready": self.service.svg_path.is_file(),
                     "c_db_ready": self.service.c_db.is_file(),
                     "d_db_ready": self.service.d_db.is_file(),
@@ -931,8 +931,8 @@ def main(argv: list[str] | None = None) -> int:
         server.server_address[0],
         server.server_port,
         workspace_root,
-        runtime_name,
         scene_name,
+        runtime_name,
     )
     try:
         server.serve_forever()

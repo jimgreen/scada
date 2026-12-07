@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     scheme = "https" if getattr(server, "tls_enabled", False) else "http"
     sys.stderr.write(
         f"SCADA MCP Streamable HTTP listening on {scheme}://{bind_host}:{server.server_port}/mcp "
-        f"(workspace={ctx.workspace_root}, scene={ctx.runtime_name}/{ctx.scene_name}, "
+        f"(workspace={ctx.workspace_root}, scene={ctx.scene_name}/{ctx.runtime_name}, "
         f"health={scheme}://{bind_host}:{server.server_port}/health, "
         f"tools={mcp.summary['tools_count']}, resources={mcp.summary['resources_count']}, "
         f"prompts={mcp.summary['prompts_count']}, read_only={ctx.read_only}, allow_control={ctx.allow_control})\n"

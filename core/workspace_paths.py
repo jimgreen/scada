@@ -1,7 +1,7 @@
 """统一的工作区三参数数据库路径解析与目录发现模块。
 
 数据库路径遵循统一结构：
-    <workspace_root>/<runtime_name>/<scene_name>/sqldb/scada/<role_db>.db
+    <workspace_root>/<scene_name>/<runtime_name>/sqldb/scada/<role_db>.db
 
 其中：
 - ``workspace_root``：工作区根目录（环境变量 ``SCDFE_WORKSPACE_ROOT``，默认取 ``config.py``）
@@ -111,11 +111,11 @@ def database_directory(
     runtime_name: str | None = None,
     scene_name: str | None = None,
 ) -> Path:
-    """组合返回 `<workspace_root>/<runtime_name>/<scene_name>/sqldb/scada` 目录。"""
+    """组合返回 `<workspace_root>/<scene_name>/<runtime_name>/sqldb/scada` 目录。"""
     root = resolve_workspace_root(workspace_root)
     runtime = resolve_runtime_name(runtime_name)
     scene = resolve_scene_name(scene_name)
-    directory = (root / runtime / scene / Path(*SQLDB_RELATIVE_PARTS)).resolve()
+    directory = (root / scene / runtime / Path(*SQLDB_RELATIVE_PARTS)).resolve()
     if not directory.is_relative_to(root):
         raise ValueError("数据库目录超出工作区根目录范围")
     return directory
@@ -129,11 +129,11 @@ def fes_database_directory(
     runtime_name: str | None = None,
     scene_name: str | None = None,
 ) -> Path:
-    """组合返回 `<workspace_root>/<runtime_name>/<scene_name>/sqldb/fes` 目录。"""
+    """组合返回 `<workspace_root>/<scene_name>/<runtime_name>/sqldb/fes` 目录。"""
     root = resolve_workspace_root(workspace_root)
     runtime = resolve_runtime_name(runtime_name)
     scene = resolve_scene_name(scene_name)
-    directory = (root / runtime / scene / Path(*FES_SQLDB_RELATIVE_PARTS)).resolve()
+    directory = (root / scene / runtime / Path(*FES_SQLDB_RELATIVE_PARTS)).resolve()
     if not directory.is_relative_to(root):
         raise ValueError("数据库目录超出工作区根目录范围")
     return directory
@@ -208,7 +208,7 @@ def resolve_cli_database(
 
 
 def infer_workspace_context(db_path: str | Path, workspace_root: str | Path) -> dict[str, str | None]:
-    """根据数据库相对路径反推运行态名称、场景名称与 sqldb 目录相对路径。"""
+    """根据数据库相对路径反推场景名称、运行态名称与 sqldb 目录相对路径。"""
     root = Path(workspace_root).resolve()
     try:
         rel = Path(db_path).resolve().relative_to(root)
@@ -217,14 +217,14 @@ def infer_workspace_context(db_path: str | Path, workspace_root: str | Path) -> 
     parts = rel.parts
     if len(parts) >= 5 and parts[2] == SQLDB_RELATIVE_PARTS[0] and parts[3] == SQLDB_RELATIVE_PARTS[1]:
         return {
-            "runtime_name": parts[0],
-            "scene_name": parts[1],
+            "scene_name": parts[0],
+            "runtime_name": parts[1],
             "sqldb_directory": "/".join(parts[:4]),
         }
     if len(parts) >= 3:
         return {
-            "runtime_name": parts[0],
-            "scene_name": parts[1],
+            "scene_name": parts[0],
+            "runtime_name": parts[1],
             "sqldb_directory": f"{parts[0]}/{parts[1]}/{'/'.join(SQLDB_RELATIVE_PARTS)}",
         }
     return {"runtime_name": None, "scene_name": None, "sqldb_directory": None}
@@ -258,19 +258,27 @@ def _safe_subdirs(directory: Path) -> list[str]:
     return names
 
 
-def list_runtimes(workspace_root: str | Path) -> list[str]:
-    """扫描工作区根目录下的可用运行态目录列表。"""
+def list_scenes(workspace_root: str | Path, runtime_name: str | None = None) -> list[str]:
+    """扫描工作区根目录下的可用场景目录列表（一级目录，保留可选 runtime_name 参数向后兼容）。"""
+    _ = runtime_name
     return _safe_subdirs(Path(workspace_root).resolve())
 
 
-def list_scenes(workspace_root: str | Path, runtime_name: str) -> list[str]:
-    """扫描指定运行态目录下的可用场景目录列表。"""
+def list_runtimes(workspace_root: str | Path, scene_name: str | None = None) -> list[str]:
+    """扫描指定场景目录下的可用运行态目录列表；未指定场景时聚合全部场景下的运行态并去重排序。"""
     root = Path(workspace_root).resolve()
-    try:
-        runtime = validate_segment(runtime_name, "运行态名称")
-    except ValueError:
-        return []
-    target = (root / runtime).resolve()
-    if not target.is_relative_to(root):
-        return []
-    return _safe_subdirs(target)
+    if scene_name:
+        try:
+            scene = validate_segment(scene_name, "场景名称")
+        except ValueError:
+            return []
+        target = (root / scene).resolve()
+        if not target.is_relative_to(root):
+            return []
+        return _safe_subdirs(target)
+    aggregated: set[str] = set()
+    for scene in _safe_subdirs(root):
+        target = (root / scene).resolve()
+        if target.is_relative_to(root):
+            aggregated.update(_safe_subdirs(target))
+    return sorted(aggregated, key=str.lower)

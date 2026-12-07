@@ -31,7 +31,7 @@ from scada_mcp.transport_stdio import serve_stdio
 
 def _create_isolated_workspace(root: Path) -> dict[str, Path]:
     """构建一个完整、隔离的秦岭站临时工作区（零污染真实数据）。"""
-    scene_dir = root / "realtime" / "qinling"
+    scene_dir = root / "qinling" / "realtime"
     fes_dir = scene_dir / "sqldb" / "fes"
     model_dir = scene_dir / "sqldb" / "model"
     scada_dir = scene_dir / "sqldb" / "scada"
@@ -43,7 +43,7 @@ def _create_isolated_workspace(root: Path) -> dict[str, Path]:
     c_db = fes_dir / "scdfe_c.db"
     d_db = scada_dir / "scdfe_d.db"
     model_db = model_dir / "devices.db"
-    svg_path = svg_dir / "qinling.svg"
+    svg_path = svg_dir / "devices.svg"
     hist_db = scada_dir / "scada_portal_history.db"
 
     now_ms = int(time.time() * 1000)
