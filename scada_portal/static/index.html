@@ -5,8 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>南极秦岭站综合能量管理系统 · SCADA</title>
     <link rel="stylesheet" href="/static/ui-theme.css" />
+    <link rel="stylesheet" href="/static/file-export.css?v=2" />
+    <link rel="stylesheet" href="/static/time-window.css?v=1" />
     <link rel="stylesheet" href="/static/portal.css" />
     <script defer src="/static/ui-i18n.js"></script>
+    <script defer src="/static/file-export.js?v=2"></script>
+    <script defer src="/static/time-window.js?v=1"></script>
     <script defer src="/static/portal-charts.js"></script>
     <script defer src="/static/portal-extras.js"></script>
     <script defer src="/static/portal-ai.js"></script>
@@ -87,11 +91,11 @@
               <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
               <span>在线阅读</span>
             </a>
-            <a class="manual-pop-item" role="menuitem" href="/api/manual/download?format=html" download="scada-software-manual.html">
+            <a class="manual-pop-item" role="menuitem" href="/api/manual/download?format=html" download="scada-software-manual.html" data-export-file data-export-title="导出软件说明书 (HTML)" data-export-filename="scada-software-manual.html" data-export-mime="text/html;charset=utf-8">
               <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/></svg>
               <span>下载 HTML</span>
             </a>
-            <a class="manual-pop-item" role="menuitem" href="/api/manual/download?format=pdf" download="scada-software-manual.pdf">
+            <a class="manual-pop-item" role="menuitem" href="/api/manual/download?format=pdf" download="scada-software-manual.pdf" data-export-file data-export-title="导出软件说明书 (PDF)" data-export-filename="scada-software-manual.pdf" data-export-mime="application/pdf">
               <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6m-3 3 3 3 3-3"/></svg>
               <span>下载 PDF</span>
             </a>
@@ -762,11 +766,7 @@
                   <h2>源荷功率曲线</h2>
                   <span class="ck-head-slash" aria-hidden="true"></span>
                   <div class="ck-curve-legend" id="ck-power-legend"></div>
-                  <div class="ck-hours-seg" id="ck-hours-seg" role="group" aria-label="曲线时间窗口">
-                    <button type="button" data-ck-hours="1">1h</button>
-                    <button type="button" class="active" data-ck-hours="6">6h</button>
-                    <button type="button" data-ck-hours="24">24h</button>
-                  </div>
+                  <div class="ck-hours-seg" id="ck-hours-seg" role="group" aria-label="曲线时间窗口"></div>
                 </header>
                 <div class="ck-canvas-wrap">
                   <canvas id="ck-power-canvas"></canvas>
@@ -785,7 +785,7 @@
                     <button type="button" class="ui-ico-btn xs ck-weather-trigger" id="ck-weather-btn" data-open-weather title="配置南极气象工况" aria-label="工况输入">
                       <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
                     </button>
-                    <a class="ui-ico-btn xs" id="ck-report-csv" href="/api/report/daily?format=csv" download title="导出 CSV 日报" aria-label="导出 CSV">
+                    <a class="ui-ico-btn xs" id="ck-report-csv" href="/api/report/daily?format=csv" download="scada-daily-report.csv" data-export-file data-export-title="导出 CSV 日报" data-export-filename="scada-daily-report.csv" data-export-mime="text/csv;charset=utf-8" title="导出 CSV 日报" aria-label="导出 CSV">
                       <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                     </a>
                     <a class="ui-ico-btn xs" id="ck-report-html" href="/api/report/daily?format=html" target="_blank" rel="noopener" title="打印站级运行日报" aria-label="打印报表">
@@ -1491,18 +1491,12 @@
                         <button type="button" class="btn secondary" id="compare-toggle-btn">同图对比</button>
                         <button type="button" class="btn secondary" id="compare-clear-btn">清空</button>
                       </div>
-                      <input type="date" id="trend-date" aria-label="选择历史日期" title="选择历史日期" />
+                      <div id="trend-time-window" class="trend-time-window"></div>
                       <label class="chk"><input type="checkbox" id="trend-compare-prev" /> 昨日同比</label>
                       <select id="trend-axis-mode" aria-label="坐标轴模式">
                         <option value="dual">自动双轴</option>
                         <option value="single">单轴</option>
                         <option value="norm">归一化 %</option>
-                      </select>
-                      <select id="trend-hours" aria-label="曲线时间窗">
-                        <option value="1">近 1 小时</option>
-                        <option value="6">近 6 小时</option>
-                        <option value="12">近 12 小时</option>
-                        <option value="24" selected>近 24 小时</option>
                       </select>
                       <button type="button" class="btn secondary" id="trend-reset-zoom" hidden>复位缩放</button>
                       <button type="button" class="btn secondary" id="trend-export-csv">导出 CSV</button>

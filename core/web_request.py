@@ -51,6 +51,8 @@ class RequestBodyMixin:
                     pass
 
     def _max_request_body_bytes(self):
+        if urlsplit(getattr(self, "path", "")).path.rstrip("/") == "/api/export/save":
+            return 90_000_000
         return 2_000_000
 
     def _prepare_request(self):

@@ -16,8 +16,21 @@
   const DARK_COLORS = ['#38BDF8', '#FBBF24', '#34D399', '#FB7185', '#A78BFA', '#94A3B8', '#22D3EE', '#F472B6'];
   const COLORS = LIGHT_COLORS;
   const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400];
+  const YEAR_DATE = new Intl.DateTimeFormat(undefined, {year:'numeric', month:'2-digit', day:'2-digit'});
   const FULL_TIME = new Intl.DateTimeFormat(undefined, {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
   const TIME = new Intl.DateTimeFormat(undefined, {hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+
+  function formatRangeMeta(start, end) {
+    const sDate = new Date(start);
+    const eDate = new Date(end);
+    if (end - start >= 32 * DAY || sDate.getFullYear() !== eDate.getFullYear()) {
+      return YEAR_DATE.format(start) + ' – ' + YEAR_DATE.format(end);
+    }
+    if (sDate.toDateString() === eDate.toDateString()) {
+      return FULL_TIME.format(start) + ' – ' + TIME.format(end);
+    }
+    return FULL_TIME.format(start) + ' – ' + FULL_TIME.format(end);
+  }
   const AXIS_NAMES = {left:'左轴', right:'右轴'};
   const DARK_THEMES = new Set([
     'precision-dark',
@@ -430,30 +443,36 @@
     const curves = make('div', {class:'point-trend-series', 'aria-label':'曲线设置'});
     const seriesDialog = makeSettingDialog('曲线设置', curves, 'point-trend-dialog-series');
 
-    const mode = select([['rolling', '跟随当前时刻'], ['fixed', '固定起止']]);
-    const length = numberInput(10, 1, 1440, 1);
-    const span = label('窗口（分钟）', length);
-    const alignment = select([['auto','自动'], ['5','5 秒'], ['15','15 秒'], ['30','30 秒'], ['60','60 秒']]);
-    const alignmentLabel = label('对齐步长', alignment);
-    const from = make('input', {type:'datetime-local', step:'1'});
-    const until = make('input', {type:'datetime-local', step:'1'});
-    const fromLabel = label('开始', from);
-    const untilLabel = label('结束', until);
-    fromLabel.hidden = untilLabel.hidden = true;
+    const series = new Map();
+    let recordingKeys = new Set();
+    let historyTimer, rollTimer, frame, lastSample = 0, lastPollCursorMs = 0, serverClockOffsetMs = 0, colorIndex = 0;
+    let duration = 3600000, customZoom = null;
+
+    // 统一时间窗口胶囊（当分/当时/当日/当月/当年 + ◀ 左移/切中/右移 ▶ + 手动指定某分/时/日/月/年）
+    const tw = window.ScadaTimeWindow
+      ? window.ScadaTimeWindow.create({
+          unit: 'hour',
+          panMode: 'left',
+          getNow: () => serverNow(),
+          onChange: () => {
+            customZoom = null;
+            toolbarChanged(tw.el);
+          },
+        })
+      : null;
+    const alignment = select([['auto','步长:自动'], ['5','5秒'], ['15','15秒'], ['30','30秒'], ['60','60秒']]);
+    alignment.title = '对齐步长';
+    alignment.setAttribute('aria-label', '对齐步长');
     const zoomInBtn = make('button', {type:'button', title:'放大时间窗口'});
     zoomInBtn.textContent = '放大';
     const zoomOutBtn = make('button', {type:'button', title:'缩小时间窗口'});
     zoomOutBtn.textContent = '缩小';
-    const resetZoomBtn = make('button', {type:'button', title:'重置为跟随当前 10 分钟窗口'});
+    const resetZoomBtn = make('button', {type:'button', title:'重置为当时·左移实时窗口'});
     resetZoomBtn.textContent = '重置';
     const exportCsvBtn = make('button', {type:'button', title:'导出当前时段采样数据为 CSV'});
     exportCsvBtn.textContent = '导出 CSV';
-    toolbar.append(label('时间区间', mode), span, alignmentLabel, fromLabel, untilLabel, zoomInBtn, zoomOutBtn, resetZoomBtn, exportCsvBtn);
-
-    const series = new Map();
-    let recordingKeys = new Set();
-    let historyTimer, rollTimer, frame, lastSample = 0, lastPollCursorMs = 0, serverClockOffsetMs = 0, colorIndex = 0;
-    let duration = 600000, fixed = null;
+    if (tw) toolbar.append(tw.el);
+    toolbar.append(alignment, zoomInBtn, zoomOutBtn, resetZoomBtn, exportCsvBtn);
     let databaseChanged = false, pageHidden = false, wasReadingActive = false;
     let ready = false, reading = false, restoring = false, pendingSaves = 0;
     let settingsVersion = 0, saveQueue = Promise.resolve(), queuedSettings = '', serverSettings = '', serverRevision = '';
@@ -569,9 +588,37 @@
       return {latestPlot, latestPoll};
     }
 
+    function isRollingMode() {
+      if (customZoom) return false;
+      if (!tw) return true;
+      return !Number.isFinite(tw.getState().pinnedMs);
+    }
+
     function timeRange(now = serverNow()) {
-      if (fixed && mode.value === 'fixed') return fixed;
+      if (customZoom) return customZoom;
       const {latestPlot, latestPoll} = latestVisibleBounds();
+      if (tw) {
+        const st = tw.getState();
+        let effectiveNow = now;
+        if (!Number.isFinite(st.pinnedMs) && latestPlot > 0) {
+          const baseRange = tw.getRange(now);
+          if (latestPlot > effectiveNow) {
+            effectiveNow = latestPlot;
+          } else if (latestPoll > 0 && (now - latestPoll) <= 30000 && (effectiveNow - latestPlot) >= baseRange.span) {
+            effectiveNow = latestPlot;
+          }
+        }
+        const r = tw.getRange(effectiveNow);
+        duration = r.span;
+        if (!r.pinned && r.panMode === 'left' && alignment.value !== 'auto') {
+          const q = Number(alignment.value) * 1000;
+          if (Number.isFinite(q) && q > 0 && q * 4 <= r.span) {
+            const alignedEnd = Math.ceil(r.end / q) * q;
+            return {start: alignedEnd - r.span, end: alignedEnd};
+          }
+        }
+        return {start: r.start, end: r.end};
+      }
       return computeRollingWindow(now, duration, alignment.value, latestPlot, latestPoll);
     }
 
@@ -579,9 +626,9 @@
       const message = [selectionError, settingsError, ...axisErrors, fetchError, saveError].filter(Boolean).join('；');
       if (warning.textContent !== message) warning.textContent = message;
       warning.hidden = !message;
-      const rangeText = FULL_TIME.format(start) + ' – ' + FULL_TIME.format(end);
+      const rangeText = formatRangeMeta(start, end);
       metaStatus.textContent = lastSample
-        ? rangeText + ' · 刷新 ' + formatClockMsTime(lastSample)
+        ? rangeText + ' · ' + formatClockMsTime(lastSample)
         : rangeText;
       for (const item of series.values()) {
         const latest = item.samples.at(-1);
@@ -904,6 +951,12 @@
           }
         }
       }
+      // 当前时刻落入绘图区内部时，以细虚线标注当前时刻位置（切中/右移模式下清晰直观）
+      const curNow = serverNow();
+      if (curNow > start && curNow < end) {
+        const nowX = x(curNow);
+        grid(nowX, top, nowX, bottom, dark ? 'rgba(56,189,248,0.55)' : 'rgba(37,99,235,0.45)', true);
+      }
       context.restore();
     }
 
@@ -977,18 +1030,26 @@
       cursor.style.left = x + 'px';
       cursor.style.top = top + 'px';
       cursor.style.height = (bottom - top) + 'px';
-      tooltip.style.top = (top + 6) + 'px';
-      tooltip.style.maxHeight = Math.max(48, bottom - top - 12) + 'px';
+      tooltip.style.maxHeight = Math.max(48, bottom - top - 8) + 'px';
       tooltip.textContent = FULL_TIME.format(time) + '\n' + readings.join('\n');
-      tooltip.classList.toggle('point-trend-tooltip-left', x > chart.clientWidth / 2);
       cursor.hidden = tooltip.hidden = false;
+      const gap = 12;
+      const tipW = tooltip.offsetWidth || 160;
+      const tipH = tooltip.offsetHeight || 42;
+      let tipLeft = x + gap;
+      if (tipLeft + tipW > right - 4) tipLeft = x - gap - tipW;
+      tipLeft = Math.max(left + 4, Math.min(right - tipW - 4, tipLeft));
+      const tipTop = Math.max(top + 4, Math.min(bottom - tipH - 4, Math.round(y - tipH / 2)));
+      tooltip.style.left = Math.round(tipLeft) + 'px';
+      tooltip.style.top = Math.round(tipTop) + 'px';
     });
 
     function scheduleRoll() {
       clearTimeout(rollTimer);
-      if (!canDraw() || mode.value !== 'rolling') return;
+      if (!canDraw() || !isRollingMode()) return;
+      if (tw) tw.syncUI();
       const now = serverNow();
-      const delay = Math.min(60000, Math.max(50, timeRange(now).end - now + 15));
+      const delay = Math.min(60000, Math.max(1000, Math.min(5000, timeRange(now).end - now + 15)));
       rollTimer = setTimeout(() => {
         scheduleDraw();
         scheduleRoll();
@@ -1009,13 +1070,17 @@
     }
 
     function currentSettings() {
+      const twState = tw ? tw.getState() : {unit: 'hour', panMode: 'left', pinnedMs: null};
+      const cur = timeRange();
       return {
         series: [...series.values()].map(item => ({point:item.point, name:item.name, unit:item.unit, kind:item.kind,
           visible:item.visible.checked, axis:item.axis.value, color:item.color.value, width:item.thickness,
           interval_seconds:item.intervalSeconds, retention_points:item.retentionPoints})),
         view: {open:management ? sourceOpen : panel.open, axes_open:false,
-          mode:mode.value, duration_minutes:duration / 60000,
-          alignment:alignment.value, from:from.value, until:until.value,
+          mode: isRollingMode() ? 'rolling' : 'fixed',
+          duration_minutes: Math.max(1, Math.round((cur.end - cur.start) / 60000)),
+          tw_unit: twState.unit, tw_pan_mode: twState.panMode, tw_pinned_ms: twState.pinnedMs,
+          alignment:alignment.value, from: localTime(cur.start), until: localTime(cur.end),
           axes:Object.fromEntries(Object.entries(axes).map(([side, control]) => [side, {
             show:control.show.checked, mode:control.mode.value, min:control.min.value,
             max:control.max.value, step:control.step.value,
@@ -1028,12 +1093,18 @@
       restoring = true;
       try {
         const view = settings.view || {};
-        mode.value = view.mode === 'fixed' ? 'fixed' : 'rolling';
-        length.value = view.duration_minutes ?? 10;
+        customZoom = null;
+        if (tw) {
+          const fallbackUnit = window.ScadaTimeWindow
+            ? window.ScadaTimeWindow.unitFromMinutes(view.duration_minutes ?? 60)
+            : 'hour';
+          tw.setState({
+            unit: view.tw_unit || fallbackUnit,
+            panMode: view.tw_pan_mode || 'left',
+            pinnedMs: Number.isFinite(view.tw_pinned_ms) ? view.tw_pinned_ms : null,
+          }, {silent: true});
+        }
         alignment.value = view.alignment || 'auto';
-        from.value = view.from || '';
-        until.value = view.until || '';
-        fixed = null;
         for (const [side, control] of Object.entries(axes)) {
           const saved = view.axes?.[side] || {};
           control.show.checked = saved.show !== false;
@@ -1534,24 +1605,14 @@
 
     function settingsChanged() {
       settingsError = '';
-      if (length.value !== '' && length.validity.valid) duration = length.valueAsNumber * 60000;
-      else length.value = duration / 60000;
+      const cur = timeRange();
+      duration = Math.max(10000, cur.end - cur.start);
       for (const option of alignment.options) {
         const shouldDisable = Number(option.value) * 4000 > duration;
         if (option.disabled !== shouldDisable) option.disabled = shouldDisable;
       }
       if (alignment.selectedOptions[0]?.disabled) alignment.value = 'auto';
-      const rolling = mode.value === 'rolling';
-      span.hidden = alignmentLabel.hidden = !rolling;
-      fromLabel.hidden = untilLabel.hidden = rolling;
-      if (!rolling) {
-        const previousWindow = timeRange();
-        if (!from.value) from.value = localTime(previousWindow.start);
-        if (!until.value) until.value = localTime(previousWindow.end);
-        const start = new Date(from.value).getTime(), end = new Date(until.value).getTime();
-        if (Number.isFinite(start) && Number.isFinite(end) && start < end) fixed = {start, end};
-        else settingsError = '开始时刻必须早于结束时刻';
-      }
+      alignment.hidden = !isRollingMode();
       scheduleDraw();
       scheduleRoll();
     }
@@ -1625,11 +1686,12 @@
         applyDisplayState(item, item.axis.value === 'right' ? 'right' : 'left');
         needsSave = true;
       }
-      if (mode.value === 'fixed' && fixed && item.samples.length) {
-        const hasInWindow = item.samples.some(pt => pt.time >= fixed.start && pt.time <= fixed.end && pt.value !== null);
+      if (!isRollingMode() && item.samples.length) {
+        const cur = timeRange();
+        const hasInWindow = item.samples.some(pt => pt.time >= cur.start && pt.time <= cur.end && pt.value !== null);
         if (!hasInWindow) {
-          mode.value = 'rolling';
-          fixed = null;
+          customZoom = null;
+          if (tw) tw.setState({pinnedMs: null}, {silent: true});
           settingsChanged();
           needsSave = true;
         }
@@ -1640,23 +1702,18 @@
       return true;
     }
 
-    toolbar.addEventListener('change', event => toolbarChanged(event.target));
+    toolbar.addEventListener('change', event => {
+      if (tw && tw.el.contains(event.target)) return;
+      toolbarChanged(event.target);
+    });
     let zoomSaveTimer = 0;
     function zoomWindow(factor) {
-      const prevStart = timeRange().start;
-      if (mode.value === 'fixed') {
-        const cur = timeRange();
-        const mid = (cur.start + cur.end) / 2;
-        const nextSpan = Math.min(1440 * 60000, Math.max(10000, (cur.end - cur.start) * factor));
-        const nextStart = Math.round(mid - nextSpan / 2);
-        const nextEnd = Math.round(mid + nextSpan / 2);
-        fixed = {start:nextStart, end:nextEnd};
-        from.value = localTime(nextStart);
-        until.value = localTime(nextEnd);
-      } else {
-        const curMin = Math.max(1, Math.min(1440, Math.round((duration / 60000) * factor)));
-        length.value = curMin;
-      }
+      const cur = timeRange();
+      const prevStart = cur.start;
+      const mid = (cur.start + cur.end) / 2;
+      const maxSpan = 366 * DAY;
+      const nextSpan = Math.min(maxSpan, Math.max(10000, (cur.end - cur.start) * factor));
+      customZoom = {start: Math.round(mid - nextSpan / 2), end: Math.round(mid + nextSpan / 2)};
       settingsChanged();
       // 滚轮缩放仅在时间窗向左扩展出已缓存范围时按 350ms 防抖补拉历史，避免高频滚轮触发请求风暴。
       const nextStart = timeRange().start;
@@ -1669,10 +1726,9 @@
     zoomInBtn.addEventListener('click', () => zoomWindow(0.5));
     zoomOutBtn.addEventListener('click', () => zoomWindow(2));
     resetZoomBtn.addEventListener('click', () => {
-      mode.value = 'rolling';
-      length.value = 10;
-      fixed = null;
-      toolbarChanged(mode);
+      customZoom = null;
+      if (tw) tw.reset('hour', 'left');
+      else toolbarChanged(resetZoomBtn);
     });
     chart.addEventListener('wheel', event => {
       if (!canDraw() || !series.size) return;
@@ -1696,11 +1752,23 @@
           ].join(','));
         }
       }
-      const blob = new Blob(['\ufeff', lines.join('\r\n') + '\r\n'], {type:'text/csv;charset=utf-8'});
+      const csvContent = '\ufeff' + lines.join('\r\n') + '\r\n';
+      const defaultName = `scada-trend-${Date.now()}.csv`;
+      if (typeof window.scadaExportFile === 'function') {
+        window.scadaExportFile({
+          title: '导出实时曲线 CSV',
+          filename: defaultName,
+          content: csvContent,
+          mime: 'text/csv;charset=utf-8',
+          types: [{description: 'CSV 文件', accept: {'text/csv': ['.csv']}}],
+        });
+        return;
+      }
+      const blob = new Blob([csvContent], {type:'text/csv;charset=utf-8'});
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `scada-trend-${Date.now()}.csv`;
+      link.download = defaultName;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });

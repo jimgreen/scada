@@ -1378,7 +1378,18 @@
   function downloadCsv(filename, header, rowList) {
     const escCsv = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const lines = [header.map(escCsv).join(',')].concat(rowList.map(r => r.map(escCsv).join(',')));
-    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const csvContent = '\uFEFF' + lines.join('\n');
+    if (typeof window.scadaExportFile === 'function') {
+      window.scadaExportFile({
+        title: '导出 CSV 文件',
+        filename,
+        content: csvContent,
+        mime: 'text/csv;charset=utf-8',
+        types: [{description: 'CSV 文件', accept: {'text/csv': ['.csv']}}],
+      });
+      return;
+    }
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1788,11 +1799,22 @@
   function exportLogs() {
     if (!logItems.length) return;
     const content = logItems.map(i => '[' + (i.filename || '') + '] ' + (i.text || '')).join('\n');
+    const filename = 'scdfe_d-logs-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.txt';
+    if (typeof window.scadaExportFile === 'function') {
+      window.scadaExportFile({
+        title: '导出设备量测日志',
+        filename,
+        content,
+        mime: 'text/plain;charset=utf-8',
+        types: [{description: '文本日志', accept: {'text/plain': ['.txt', '.log']}}],
+      });
+      return;
+    }
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'scdfe_d-logs-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.txt';
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }

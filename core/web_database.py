@@ -485,6 +485,10 @@ def handle_database(handler, parts, query, method):
     trend_history = parts == ['api', 'point-trend', 'history']
     if (trend_history or method not in {'GET', 'HEAD', 'OPTIONS'}) and token and token != server._database_token:
         raise ApiError(409, '数据库已切换，请刷新页面后再操作', code='database_changed')
+    if parts[:2] == ['api', 'export']:
+        from core.web_export import handle_export_api
+        if handle_export_api(handler, parts, server._database_base_directory):
+            return True
     if parts in (['point-trends'], ['point-trends.html']):
         if method != 'GET':
             raise ApiError(405, '采样管理页面只支持 GET', code='method_not_allowed')
@@ -552,7 +556,8 @@ def handle_database(handler, parts, query, method):
         raise ApiError(405, '数据库接口支持GET和POST')
     if (method == 'GET' and len(parts) == 2 and parts[0] == 'static' and parts[1] in
             {'database-selector.js', 'database-selector.css', 'point-trend.js', 'point-trend.css',
-             'point-trends-page.js', 'point-trends-page.css'}):
+             'point-trends-page.js', 'point-trends-page.css', 'file-export.js', 'file-export.css',
+             'time-window.js', 'time-window.css'}):
         from core.web_http import send_static
         path = Path(__file__).with_name('web_static') / parts[-1]
         content_type = 'text/css' if path.suffix == '.css' else 'application/javascript'

@@ -763,6 +763,8 @@
       .page-break { page-break-before: always; break-before: page; }
     }
   </style>
+  <link rel="stylesheet" href="/static/file-export.css" />
+  <script defer src="/static/file-export.js"></script>
 </head>
 <body>
   <header class="m-topbar">
@@ -772,8 +774,8 @@
     </div>
     <div class="m-bar-actions">
       <span style="font-size:11.5px;color:#94a3b8;margin-right:4px">按 Ctrl+P 可直接 A4 打印</span>
-      <a class="m-btn primary" href="/api/manual/download?format=pdf">下载 A4 PDF</a>
-      <a class="m-btn" href="/api/manual/download?format=html">下载 HTML</a>
+      <a class="m-btn primary" href="/api/manual/download?format=pdf" data-export-file data-export-title="导出软件说明书 (A4 PDF)" data-export-filename="scada-software-manual.pdf" data-export-mime="application/pdf">下载 A4 PDF</a>
+      <a class="m-btn" href="/api/manual/download?format=html" data-export-file data-export-title="导出软件说明书 (HTML)" data-export-filename="scada-software-manual.html" data-export-mime="text/html;charset=utf-8">下载 HTML</a>
       <a class="m-btn" href="/">返回门户</a>
     </div>
   </header>

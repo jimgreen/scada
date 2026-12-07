@@ -1214,10 +1214,16 @@ ${renderMarkdown(item.content || "")}
       "",
       item.content || "",
     ].filter((x) => x !== null);
-    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const content = lines.join("\n");
+    const filename = `qinling-ai-result-${new Date().toISOString().slice(0, 10)}.md`;
+    if (typeof window.scadaExportFile === "function") {
+      window.scadaExportFile({ title: "导出 AI 分析结果", filename, content, mime: "text/markdown;charset=utf-8" });
+      return;
+    }
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `qinling-ai-result-${new Date().toISOString().slice(0, 10)}.md`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -1999,10 +2005,16 @@ ${renderMarkdown(item.content || "")}
     for (const m of aiState.messages) {
       lines.push(m.role === "user" ? `## 值班员\n\n${m.content}\n` : `## AI 运维副驾\n\n${m.content}\n`);
     }
-    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const content = lines.join("\n");
+    const filename = `qinling-ai-notes-${new Date().toISOString().slice(0, 10)}.md`;
+    if (typeof window.scadaExportFile === "function") {
+      window.scadaExportFile({ title: "导出 AI 对话纪要", filename, content, mime: "text/markdown;charset=utf-8" });
+      return;
+    }
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `qinling-ai-notes-${new Date().toISOString().slice(0, 10)}.md`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }

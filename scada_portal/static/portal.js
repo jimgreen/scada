@@ -2357,6 +2357,22 @@
     }
   }
 
+  let trendTimeWindow = null;
+  let ckTimeWindow = null;
+
+  function resolvePortalWindowParams(twInstance, fallbackHours = 24) {
+    if (!twInstance) return { hours: fallbackHours, dateStr: "", range: null };
+    const r = twInstance.getRange();
+    const hours = Math.max(1, Math.min(720, Math.ceil(r.span / 3600000)));
+    let dateStr = "";
+    if (r.pinned) {
+      const d = new Date(r.anchor);
+      const pad = (n) => String(n).padStart(2, "0");
+      dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    return { hours, dateStr, range: r };
+  }
+
   async function loadCompareTrends() {
     if (!state.compareTargets.length) {
       state.compareMode = false;
@@ -2364,11 +2380,12 @@
       return;
     }
     const seq = ++trendReqSeq;
-    const hours = Number($("#trend-hours")?.value || 24);
+    const { hours, range } = resolvePortalWindowParams(trendTimeWindow, 24);
     const targetsParam = state.compareTargets.map((t) => t.key).join(",");
     const data = await api(`/api/trends/compare?targets=${encodeURIComponent(targetsParam)}&hours=${hours}`);
     if (seq !== trendReqSeq) return;
     state.trendData = data;
+    state.trendZoomRange = range ? [range.start, range.end] : null;
     updateCompareBarUI();
     renderTrendChips();
     drawTrendChart();
@@ -2396,11 +2413,17 @@
       const row = [fmtTime(ts), ...maps.map((m) => (m.has(ts) ? String(m.get(ts)) : ""))];
       csvRows.push(row.join(","));
     }
-    const blob = new Blob(["\uFEFF" + csvRows.join("\n")], { type: "text/csv;charset=utf-8" });
+    const csvContent = "\uFEFF" + csvRows.join("\n");
+    const filename = `scada-trend-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+    if (typeof window.scadaExportFile === "function") {
+      window.scadaExportFile({ title: "导出曲线 CSV", filename, content: csvContent, mime: "text/csv;charset=utf-8" });
+      return;
+    }
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `scada-trend-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -2589,14 +2612,14 @@
 
   async function loadDeviceTrend(dev) {
     const seq = ++trendReqSeq;
-    const hours = Number($("#trend-hours")?.value || 24);
+    const { hours, dateStr, range } = resolvePortalWindowParams(trendTimeWindow, 24);
     const qs = new URLSearchParams({ hours: String(hours) });
-    if (state.trendDate) qs.set("date", state.trendDate);
+    if (dateStr) qs.set("date", dateStr);
     if (state.trendComparePrev) qs.set("compare", "prev_day");
     const data = await api(`/api/devices/${encodeURIComponent(dev.table_name)}/${dev.idx}/trend?${qs.toString()}`);
     if (seq !== trendReqSeq) return;
     state.trendData = data;
-    state.trendZoomRange = null;
+    state.trendZoomRange = range ? [range.start, range.end] : null;
     if ($("#trend-reset-zoom")) $("#trend-reset-zoom").hidden = true;
     renderTrendChips();
     drawTrendChart();
@@ -2726,17 +2749,21 @@
     window.ScadaCharts?.clearCache();
     drawTrendChart();
   });
-  $("#trend-date")?.addEventListener("change", (e) => {
-    state.trendDate = e.target.value || "";
-    if (state.devSelected && !state.compareMode) loadDeviceTrend(state.devSelected).catch(() => {});
-  });
+  const trendTwHost = $("#trend-time-window");
+  if (trendTwHost && window.ScadaTimeWindow) {
+    trendTimeWindow = window.ScadaTimeWindow.create({
+      unit: "day",
+      panMode: "left",
+      onChange: () => {
+        if (state.compareMode && state.compareTargets.length) loadCompareTrends().catch(() => {});
+        else if (state.devSelected) loadDeviceTrend(state.devSelected).catch(() => {});
+      },
+    });
+    trendTwHost.appendChild(trendTimeWindow.el);
+  }
   $("#trend-compare-prev")?.addEventListener("change", (e) => {
     state.trendComparePrev = Boolean(e.target.checked);
     if (state.devSelected && !state.compareMode) loadDeviceTrend(state.devSelected).catch(() => {});
-  });
-  $("#trend-hours")?.addEventListener("change", () => {
-    if (state.compareMode && state.compareTargets.length) loadCompareTrends().catch(() => {});
-    else if (state.devSelected) loadDeviceTrend(state.devSelected).catch(() => {});
   });
   $("#dev-search")?.addEventListener("input", debounce(() => loadDevices().catch(() => {}), 250));
 
@@ -3226,11 +3253,16 @@
   $("#log-keyword")?.addEventListener("input", debounce(() => loadLogs().catch(() => {}), 250));
   $("#log-export")?.addEventListener("click", () => {
     const text = state.logLines.map((l) => l.text).join("\n");
+    const filename = `scada-${state.logRecord}-logs.txt`;
+    if (typeof window.scadaExportFile === "function") {
+      window.scadaExportFile({ title: "导出运行日志", filename, content: text, mime: "text/plain;charset=utf-8" });
+      return;
+    }
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `scada-${state.logRecord}-logs.txt`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
@@ -3521,11 +3553,16 @@
       ? [a.title, a.device_name, a.table_name, a.idx, a.attr, a.value, a.detail, a.rtu_id, a.point_no, a.state, fmtTime(a.first_seen_ms), fmtTime(a.recovered_ms), a.acked_at || ""]
       : [a.title, a.device_name, a.table_name, a.idx, a.attr, a.value, a.detail, a.rtu_id, a.point_no, a.acked ? "已确认" : "未确认", fmtTime(a.time_ms || a.time_iso), a.acked_at || ""]);
     const csv = "\uFEFF" + [header.map(escCsv).join(","), ...rows.map((r) => r.map(escCsv).join(","))].join("\n");
+    const filename = `scada-alarms-${state.alarmScope}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+    if (typeof window.scadaExportFile === "function") {
+      window.scadaExportFile({ title: "导出告警 CSV", filename, content: csv, mime: "text/csv;charset=utf-8" });
+      return;
+    }
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `scada-alarms-${state.alarmScope}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -4398,13 +4435,19 @@
     });
   });
   $("#ck-st-alarm-btn")?.addEventListener("click", () => switchView("alarms"));
-  $$("#ck-hours-seg [data-ck-hours]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.cockpitHours = Number(btn.dataset.ckHours || 6);
-      $$("#ck-hours-seg [data-ck-hours]").forEach((b) => b.classList.toggle("active", b === btn));
-      loadPolarCockpit().catch((err) => setConnection(false, err.message));
+  const ckTwHost = $("#ck-hours-seg");
+  if (ckTwHost && window.ScadaTimeWindow) {
+    ckTimeWindow = window.ScadaTimeWindow.create({
+      unit: "day",
+      panMode: "left",
+      onChange: (_st, range) => {
+        state.cockpitHours = Math.max(1, Math.min(720, Math.ceil(range.span / 3600000)));
+        state.cockpitRange = range;
+        loadPolarCockpit().catch((err) => setConnection(false, err.message));
+      },
     });
-  });
+    ckTwHost.appendChild(ckTimeWindow.el);
+  }
   let ckHoverRaf = 0;
   function bindCkCanvasHover(canvasId, key) {
     const el = $("#" + canvasId);
@@ -6092,13 +6135,20 @@
     });
 
     $("#st-export-csv")?.addEventListener("click", () => {
+      const anchor = state.stAnchor || stDefaultAnchor(state.stPeriod);
       const qs = new URLSearchParams({
         period: state.stPeriod,
-        date: state.stAnchor || stDefaultAnchor(state.stPeriod),
+        date: anchor,
         format: "csv",
       });
       if (state.stCompareYoy) qs.set("compare", "prev_year");
-      location.href = `/api/statistics?${qs.toString()}`;
+      const url = `/api/statistics?${qs.toString()}`;
+      const filename = `scada-statistics-${state.stPeriod}-${anchor}.csv`;
+      if (typeof window.scadaExportFile === "function") {
+        void window.scadaExportFile({ title: "导出统计报表 CSV", filename, url, mimeType: "text/csv;charset=utf-8" });
+      } else {
+        location.href = url;
+      }
     });
 
     // 自动化与手动月度运行报表归档弹窗
@@ -7046,10 +7096,16 @@
         const vals = maps.map((mp) => (mp.has(ts) ? mp.get(ts) : "—"));
         rows.push([`"${tStr}"`, ...vals].join(","));
       });
-      const blob = new Blob(["\ufeff" + rows.join("\n")], { type: "text/csv;charset=utf-8" });
+      const csvContent = "\ufeff" + rows.join("\n");
+      const filename = `scada-multi-trend-${state.anHours}h.csv`;
+      if (typeof window.scadaExportFile === "function") {
+        window.scadaExportFile({ title: "导出多曲线对比 CSV", filename, content: csvContent, mime: "text/csv;charset=utf-8" });
+        return;
+      }
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `scada-multi-trend-${state.anHours}h.csv`;
+      a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
@@ -7336,10 +7392,10 @@
       { group: "操作", title: "AI 运维助手 (DeepSeek)", sub: "Ctrl+J", action: () => window.ScadaAiAssistant?.open() },
       { group: "操作", title: "南极气象工况输入", sub: "WX", action: () => openWeatherDialog() },
       { group: "操作", title: "打印报表", sub: "REPORT", action: () => window.open("/api/report/daily?format=html", "_blank", "noopener") },
-      { group: "操作", title: "导出 CSV", sub: "CSV", action: () => { location.href = "/api/report/daily?format=csv"; } },
+      { group: "操作", title: "导出 CSV", sub: "CSV", action: () => { if (typeof window.scadaExportFile === "function") { void window.scadaExportFile({ title: "导出 CSV 日报", filename: "scada-daily-report.csv", url: "/api/report/daily?format=csv", mimeType: "text/csv;charset=utf-8" }); } else { location.href = "/api/report/daily?format=csv"; } } },
       { group: "操作", title: "在线查阅软件说明书", sub: "DOC", action: () => window.open("/manual", "_blank", "noopener") },
-      { group: "操作", title: "下载软件说明书 (HTML)", sub: "HTML", action: () => { location.href = "/api/manual/download?format=html"; } },
-      { group: "操作", title: "下载软件说明书 (PDF)", sub: "PDF", action: () => { location.href = "/api/manual/download?format=pdf"; } },
+      { group: "操作", title: "下载软件说明书 (HTML)", sub: "HTML", action: () => { if (typeof window.scadaExportFile === "function") { void window.scadaExportFile({ title: "导出软件说明书 (HTML)", filename: "scada-software-manual.html", url: "/api/manual/download?format=html", mimeType: "text/html;charset=utf-8" }); } else { location.href = "/api/manual/download?format=html"; } } },
+      { group: "操作", title: "下载软件说明书 (PDF)", sub: "PDF", action: () => { if (typeof window.scadaExportFile === "function") { void window.scadaExportFile({ title: "导出软件说明书 (PDF)", filename: "scada-software-manual.pdf", url: "/api/manual/download?format=pdf", mimeType: "application/pdf" }); } else { location.href = "/api/manual/download?format=pdf"; } } },
     ];
     const devs = Object.values(state.pfData?.devices || {}).length
       ? Object.values(state.pfData.devices)

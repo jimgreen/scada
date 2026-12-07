@@ -144,9 +144,9 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
     def _method_not_allowed(self):
         self._json(405, {"error": "不支持该 HTTP 请求方法"}, {"Allow": "GET, HEAD, POST, PUT"})
 
-    def _read_json_body(self) -> dict:
+    def _read_json_body(self, *, max_bytes: int = 65536) -> dict:
         length = _parse_int(self.headers.get("Content-Length"), "Content-Length", default=0, min_val=0)
-        if length > 65536:
+        if length > max_bytes:
             raise OverflowError("请求体大小超出限制")
         raw = self.rfile.read(length) if length else b"{}"
         try:
@@ -162,6 +162,24 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
         parts = [unquote(p) for p in parsed.path.split("/") if p]
         path = "/" + "/".join(parts) if parts else "/"
         try:
+            if path in {"/api/export/mkdir", "/api/export/save"}:
+                from core.common import ApiError
+                from core.web_export import create_export_dir, save_export_file
+                try:
+                    if path == "/api/export/mkdir":
+                        body = self._read_json_body()
+                        return self._json(201, create_export_dir(self.service.workspace_root, body.get("dir", ""), body.get("name", "")))
+                    body = self._read_json_body(max_bytes=90_000_000)
+                    return self._json(200, save_export_file(
+                        self.service.workspace_root,
+                        rel_dir=body.get("dir", ""),
+                        filename=body.get("filename", ""),
+                        content=body.get("content", ""),
+                        encoding=body.get("encoding", "utf-8"),
+                        overwrite=bool(body.get("overwrite", False)),
+                    ))
+                except ApiError as exc:
+                    return self._json(exc.status, {"error": {"code": exc.code, "message": exc.message}})
             if path == "/api/alarms/ack":
                 body = self._read_json_body()
                 keys = body.get("keys")
@@ -469,6 +487,13 @@ class PortalHandler(BaseScadaHandlerMixin, BaseHTTPRequestHandler):
                 return self._json(404, {"error": "静态资源不存在"})
 
             # API 路由
+            if path == "/api/export/dirs":
+                from core.common import ApiError
+                from core.web_export import list_export_dirs
+                try:
+                    return self._json(200, list_export_dirs(self.service.workspace_root, query.get("dir", "")))
+                except ApiError as exc:
+                    return self._json(exc.status, {"error": {"code": exc.code, "message": exc.message}})
             if path == "/api/health":
                 return self._json(200, {
                     "status": "ok",
