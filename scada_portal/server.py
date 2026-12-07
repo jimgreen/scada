@@ -19,7 +19,7 @@ import config
 from core.network_limits import LISTEN_BACKLOG
 from core.web_http import BaseScadaHandlerMixin, browser_safe, encode_json, load_static, prepare_response
 from core.web_workbench import ASSET_DIR as SHARED_ASSET_DIR
-from core.web_tls import add_tls_arguments, wrap_http_server_tls
+from core.web_tls import add_tls_arguments, resolve_cli_tls, wrap_http_server_tls
 from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_portal.service import PortalService
 
@@ -845,6 +845,7 @@ def main(argv: list[str] | None = None) -> int:
     workspace_root, runtime_name, scene_name = resolve_workspace_args(args)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    tls_paths = resolve_cli_tls(args, project_root=Path(__file__).resolve().parents[1])
     server = make_server(
         args.host,
         args.port,
@@ -852,8 +853,8 @@ def main(argv: list[str] | None = None) -> int:
         runtime_name=runtime_name,
         scene_name=scene_name,
         sample_interval_sec=args.sample_interval,
-        ssl_cert=args.ssl_cert,
-        ssl_key=args.ssl_key,
+        ssl_cert=tls_paths[0] if tls_paths else None,
+        ssl_key=tls_paths[1] if tls_paths else None,
     )
     scheme = "https" if getattr(server, "tls_enabled", False) else "http"
     LOG.info(

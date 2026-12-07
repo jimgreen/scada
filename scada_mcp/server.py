@@ -19,7 +19,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import config
-from core.web_tls import add_tls_arguments
+from core.web_tls import add_tls_arguments, resolve_cli_tls
 from core.workspace_paths import add_workspace_arguments, resolve_workspace_args
 from scada_mcp import SERVER_NAME, __version__
 from scada_mcp.context import ScadaMcpContext
@@ -150,14 +150,15 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             ctx.close()
 
+    tls_paths = resolve_cli_tls(args, project_root=Path(__file__).resolve().parents[1])
     server = make_http_server(
         args.host,
         args.port,
         mcp=mcp,
         ctx=ctx,
         auth_token=args.auth_token or None,
-        ssl_cert=args.ssl_cert,
-        ssl_key=args.ssl_key,
+        ssl_cert=tls_paths[0] if tls_paths else None,
+        ssl_key=tls_paths[1] if tls_paths else None,
     )
     bind_host = server.server_address[0]
     scheme = "https" if getattr(server, "tls_enabled", False) else "http"

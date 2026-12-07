@@ -21,7 +21,7 @@ from core.web_database import (
     selected_database,
     selection_file,
 )
-from core.web_tls import add_tls_arguments, wrap_http_server_tls
+from core.web_tls import add_tls_arguments, resolve_cli_tls, wrap_http_server_tls
 from core.workspace_paths import add_workspace_arguments
 from core import operation_audit as audit
 from core.scdfe_logger import ScdfeLogger
@@ -526,14 +526,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
     workspace_root, preference, database = resolve_web_database_args("d", args)
     logging.basicConfig(level=logging.INFO)
+    tls_paths = resolve_cli_tls(args, project_root=Path(__file__).resolve().parents[2])
     server = make_server(
         args.host,
         args.port,
         db_path=database,
         workspace_root=workspace_root,
         selection_path=preference,
-        ssl_cert=args.ssl_cert,
-        ssl_key=args.ssl_key,
+        ssl_cert=tls_paths[0] if tls_paths else None,
+        ssl_key=tls_paths[1] if tls_paths else None,
     )
     try:
         if args.source:
