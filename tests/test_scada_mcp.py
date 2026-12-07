@@ -2,7 +2,7 @@
 
 覆盖：
 1. JSON-RPC 2.0 / MCP 2025-03-26 协议握手、能力声明、错误码与通知；
-2. 全部 29 个 Tools（只读查询、AI 降采样、运维写、月报归档、高危控调三层安全护栏与预检）；
+2. 全部 33 个 Tools（只读查询、AI 降采样、运维写、月报归档、按天运行日志管理、高危控调三层安全护栏与预检）；
 3. 全部 7 个静态 Resources 与 2 个动态 Resource Templates；
 4. 全部 5 个运维专家 Prompts；
 5. Stdio 传输层（NDJSON 与 Content-Length 帧，含真实子进程端到端）；
@@ -14,6 +14,7 @@ from contextlib import closing
 import http.client
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -293,11 +294,15 @@ class ScadaMcpTests(unittest.TestCase):
         self.assertEqual(self._rpc("ping")["result"], {})
 
         tools = self._rpc("tools/list")["result"]["tools"]
-        self.assertEqual(len(tools), 29)
+        self.assertEqual(len(tools), 33)
         tool_names = {t["name"] for t in tools}
         self.assertIn("scada_get_overview", tool_names)
         self.assertIn("scada_dispatch_device_control", tool_names)
         self.assertIn("scdfe_d_collector_control", tool_names)
+        self.assertIn("scada_list_runtime_log_files", tool_names)
+        self.assertIn("scada_query_runtime_logs", tool_names)
+        self.assertIn("scada_get_runtime_log_policy", tool_names)
+        self.assertIn("scada_set_runtime_log_retention", tool_names)
 
         resources = self._rpc("resources/list")["result"]["resources"]
         self.assertEqual(len(resources), 7)
@@ -603,7 +608,7 @@ class ScadaMcpTests(unittest.TestCase):
         st, _, data = req("GET", "/health")
         self.assertEqual(st, 200)
         health = json.loads(data.decode("utf-8"))
-        self.assertEqual(health["tools_count"], 29)
+        self.assertEqual(health["tools_count"], 33)
         self.assertTrue(health["auth_required"])
 
         # 未带 token 返回 401，错误 token 返回 403
@@ -644,6 +649,101 @@ class ScadaMcpTests(unittest.TestCase):
         self.assertEqual(st, 200)
         st, _, _ = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 3, "method": "ping"}, {**auth, "Mcp-Session-Id": sid})
         self.assertEqual(st, 404)
+
+    def test_08_runtime_log_mcp_tools(self):
+        # 构造一个过期运行日志（120 天前）与一个近期运行日志（ScdfeLogger 格式）
+        d_log_dir = self.ctx.portal.d_log_dir
+        old_dir = d_log_dir / "2025" / "01" / "01" / "00"
+        old_dir.mkdir(parents=True, exist_ok=True)
+        old_file = old_dir / "scdfe_d-web-20250101-00.log"
+        old_file.write_text("00:00:01 [错误] 历史过期异常记录\n", encoding="utf-8")
+        old_ts = time.time() - 120 * 86400
+        os.utime(old_file, (old_ts, old_ts))
+
+        recent_dir = d_log_dir / "2026" / "12" / "07" / "10"
+        recent_dir.mkdir(parents=True, exist_ok=True)
+        recent_file = recent_dir / "scdfe_d-web-20261207-10.log"
+        recent_file.write_text(
+            "10:00:01 [日志] 门户初始化完成\n"
+            "10:00:05 [告警] 储能 SOC 偏低警告\n"
+            "10:00:09 [错误] 采集周期超时 RTU-3\n",
+            encoding="utf-8",
+        )
+
+        # 1. 列出运行日志文件（全量 + date + filename + module 过滤）
+        is_err, listing = self._call_tool("scada_list_runtime_log_files", {})
+        self.assertFalse(is_err, listing)
+        self.assertGreaterEqual(listing["total_files"], 3)
+        self.assertGreater(listing["total_bytes"], 0)
+        self.assertIn("2026-12-07", listing["dates"])
+
+        is_err, by_date = self._call_tool(
+            "scada_list_runtime_log_files",
+            {"module": "scdfe_d", "date": "2026-12-07", "filename": "scdfe_d-web"},
+        )
+        self.assertFalse(is_err, by_date)
+        self.assertEqual(by_date["matched_files"], 1)
+        self.assertEqual(by_date["files"][0]["basename"], "scdfe_d-web-20261207-10.log")
+
+        # 2. 按日期、文件名、关键字、级别、条数查询运行日志内容
+        is_err, err_logs = self._call_tool(
+            "scada_query_runtime_logs",
+            {"date": "2026-12-07", "filename": "scdfe_d-web-20261207-10.log", "level": "ERROR", "keyword": "RTU-3", "limit": 10},
+        )
+        self.assertFalse(is_err, err_logs)
+        self.assertEqual(err_logs["matched_lines"], 1)
+        self.assertEqual(err_logs["items"][0]["level"], "ERROR")
+        self.assertIn("采集周期超时", err_logs["items"][0]["message"])
+
+        is_err, warn_logs = self._call_tool(
+            "scada_query_runtime_logs",
+            {"date": "2026-12-07", "level": "WARNING"},
+        )
+        self.assertFalse(is_err, warn_logs)
+        self.assertEqual(warn_logs["matched_lines"], 1)
+        self.assertEqual(warn_logs["items"][0]["level"], "WARNING")
+
+        # 路径穿越防护
+        is_err, bad_path = self._call_tool("scada_query_runtime_logs", {"filename": "../secret.log"})
+        self.assertTrue(is_err, bad_path)
+
+        # 3. 获取运行日志保留策略
+        is_err, policy = self._call_tool("scada_get_runtime_log_policy", {})
+        self.assertFalse(is_err, policy)
+        self.assertEqual(policy["retention_days"], 90)
+        self.assertEqual(policy["default_retention_days"], 90)
+        self.assertGreaterEqual(policy["file_count"], 3)
+        self.assertGreater(policy["total_bytes"], 0)
+        self.assertTrue(policy["log_dir"])
+
+        # 4. 设置保留天数并立即清理过期日志
+        is_err, invalid_days = self._call_tool("scada_set_runtime_log_retention", {"retention_days": 0})
+        self.assertTrue(is_err, invalid_days)
+
+        is_err, updated = self._call_tool("scada_set_runtime_log_retention", {"retention_days": 30})
+        self.assertFalse(is_err, updated)
+        self.assertEqual(updated["retention_days"], 30)
+        self.assertGreaterEqual(updated["cleanup"]["removed_files"], 1)
+        self.assertFalse(old_file.exists())
+        self.assertTrue(recent_file.exists())
+
+        # 验证保留策略已持久化更新
+        is_err, policy2 = self._call_tool("scada_get_runtime_log_policy", {})
+        self.assertFalse(is_err, policy2)
+        self.assertEqual(policy2["retention_days"], 30)
+
+        # --read-only 模式拦截设置保留天数
+        ro_mcp, ro_ctx = build_mcp_server(
+            workspace_root=self.paths["root"],
+            runtime_name="realtime",
+            scene_name="qinling",
+            direct_only=True,
+            read_only=True,
+        )
+        self.addCleanup(ro_ctx.close)
+        is_err, ro_blk = self._call_tool("scada_set_runtime_log_retention", {"retention_days": 60}, server=ro_mcp)
+        self.assertTrue(is_err)
+        self.assertIn("只读模式", ro_blk["error"])
 
 
 if __name__ == "__main__":

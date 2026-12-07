@@ -1,18 +1,28 @@
-"""南极秦岭站 SCADA 全量业务能力 MCP Tools 封装（29 个高内聚工具）。
+"""南极秦岭站 SCADA 全量业务能力 MCP Tools 封装（33 个高内聚工具）。
 
 覆盖 scada_portal（8981）与 scdfe_d（8980）全部核心功能：
 1. 态势与极地总览（4）
 2. 统计报表、专项分析与月报归档（6）
 3. 设备台账、明细、趋势、多曲线对比与一次潮流（5）
 4. 告警中心、检修挂牌与控调审计（5）
-5. 通信诊断、四遥点表、南极气象与运行日志（5）
+5. 通信诊断、四遥点表、南极气象与运行日志（9）
 6. 高危控调与 scdfe_d 工程维护（4）
 """
 from __future__ import annotations
 
+from datetime import date, datetime
+import os
+from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import quote
 
+from core.log_paths import packet_log_directory
+from core.runtime_log_policy import (
+    DEFAULT_LOG_RETENTION_DAYS,
+    MAX_LOG_RETENTION_DAYS,
+    MIN_LOG_RETENTION_DAYS,
+)
 from scada_mcp.context import ScadaMcpContext
 from scada_mcp.protocol import McpServer, ToolDef, ToolExecutionError
 from scdfe_d.device_panel import device_catalog as d_device_catalog, read_device as d_read_device
@@ -125,8 +135,202 @@ def _compact_trend_payload(raw: dict[str, Any], max_points: int) -> dict[str, An
     return out
 
 
+_LOG_DATE_RE = re.compile(r"(20\d{2})[-_/]?(\d{2})[-_/]?(\d{2})")
+_SCDFE_PROC_RE = re.compile(r"^(?P<proc>scdfe_[a-z]+-[a-z0-9_-]+?)-\d{8}-\d{2}\.log$", re.IGNORECASE)
+_LOG_LINE_RE = re.compile(
+    r"^(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?|\d{2}:\d{2}:\d{2})\s+"
+    r"\[(?P<level>[^\]]+)\]\s*(?P<msg>.*)$"
+)
+_RUNTIME_LEVEL_ALIAS = {
+    "DEBUG": "DEBUG",
+    "INFO": "INFO",
+    "NORMAL": "INFO",
+    "日志": "INFO",
+    "进程": "INFO",
+    "PROCESS": "INFO",
+    "报文": "INFO",
+    "PACKET": "INFO",
+    "WARN": "WARNING",
+    "WARNING": "WARNING",
+    "告警": "WARNING",
+    "警告": "WARNING",
+    "ERROR": "ERROR",
+    "ERR": "ERROR",
+    "FATAL": "ERROR",
+    "CRITICAL": "ERROR",
+    "错误": "ERROR",
+}
+
+
+def _normalize_runtime_log_date(raw: str) -> str:
+    """将 YYYY-MM-DD 或 YYYYMMDD 规范化为 YYYY-MM-DD。"""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    m = re.fullmatch(r"(\d{4})-?(\d{2})-?(\d{2})", text)
+    if not m:
+        raise ValueError(f"日期格式无效: {text!r}，应为 YYYY-MM-DD 或 YYYYMMDD")
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+    except ValueError as exc:
+        raise ValueError(f"日期值无效: {text!r}") from exc
+
+
+def _normalize_runtime_log_level(raw: str, *, strict: bool = False) -> str:
+    """规范化日志级别为 INFO / WARNING / ERROR / DEBUG。"""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    mapped = _RUNTIME_LEVEL_ALIAS.get(text.upper()) or _RUNTIME_LEVEL_ALIAS.get(text)
+    if mapped:
+        return mapped
+    if strict:
+        raise ValueError(f"不支持的日志级别: {text!r}，仅支持 INFO / WARNING / ERROR / DEBUG")
+    return "INFO"
+
+
+def _extract_runtime_log_date(rel_path: str, fallback_mtime: float) -> str:
+    """从日志文件名或相对目录提取自然日 YYYY-MM-DD，缺失时回退文件修改日期。"""
+    for candidate in (Path(rel_path).name, rel_path):
+        m = _LOG_DATE_RE.search(candidate)
+        if m:
+            try:
+                return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+            except ValueError:
+                pass
+    try:
+        return datetime.fromtimestamp(fallback_mtime).strftime("%Y-%m-%d")
+    except (OSError, ValueError, OverflowError):
+        return ""
+
+
+def _parse_runtime_log_line(raw_line: str, line_no: int) -> dict[str, Any]:
+    """解析 ScdfeLogger 或标准文本日志单行，统一输出级别与正文。"""
+    line = raw_line.rstrip("\r\n")
+    m = _LOG_LINE_RE.match(line)
+    if m:
+        return {
+            "line_no": line_no,
+            "timestamp": m.group("ts"),
+            "level": _normalize_runtime_log_level(m.group("level"), strict=False),
+            "raw_level": m.group("level").strip(),
+            "message": m.group("msg").strip(),
+            "raw": line,
+        }
+    return {
+        "line_no": line_no,
+        "timestamp": "",
+        "level": "INFO",
+        "raw_level": "",
+        "message": line,
+        "raw": line,
+    }
+
+
+def _runtime_log_roots(ctx: ScadaMcpContext, module: str) -> list[tuple[str, Path]]:
+    """按模块范围解析去重后的运行日志根目录列表。"""
+    scope = str(module or "all").strip().lower() or "all"
+    if scope not in {"all", "portal", "scdfe_d", "scdfe_c", "packet"}:
+        raise ValueError("module 仅支持 all / portal / scdfe_d / scdfe_c / packet")
+    d_dir = Path(ctx.portal.d_log_dir).resolve()
+    c_dir = Path(ctx.portal.log_dir).resolve()
+    p_dir = Path(packet_log_directory(ctx.portal.log_dir)).resolve()
+
+    candidates: list[tuple[str, Path]] = []
+    if scope in {"all", "portal", "scdfe_d"}:
+        candidates.append(("scdfe_d", d_dir))
+    if scope in {"all", "scdfe_c"}:
+        candidates.append(("scdfe_c", c_dir))
+    if scope == "packet":
+        candidates.append(("packet", p_dir))
+
+    roots: list[tuple[str, Path]] = []
+    seen: set[Path] = set()
+    for mod_name, root in candidates:
+        if root in seen:
+            continue
+        seen.add(root)
+        roots.append((mod_name, root))
+    return roots
+
+
+def _scan_runtime_log_files(
+    ctx: ScadaMcpContext,
+    *,
+    module: str = "all",
+    date_str: str = "",
+    filename_filter: str = "",
+) -> dict[str, Any]:
+    """安全扫描指定模块范围下的全部 .log 运行日志文件（支持日期与文件名过滤）。"""
+    roots = _runtime_log_roots(ctx, module)
+    norm_date = _normalize_runtime_log_date(date_str)
+    fn_raw = str(filename_filter or "").strip()
+    if fn_raw:
+        if ".." in Path(fn_raw).parts or Path(fn_raw).is_absolute():
+            raise ValueError("无效的日志文件名过滤条件")
+    fn_needle = fn_raw.replace("\\", "/").lower()
+
+    all_files: list[dict[str, Any]] = []
+    for mod_name, root in roots:
+        if not root.is_dir():
+            continue
+        for current, _dirnames, filenames in os.walk(root, followlinks=False):
+            cur_path = Path(current)
+            for fname in filenames:
+                if not fname.lower().endswith(".log"):
+                    continue
+                full = cur_path / fname
+                try:
+                    if full.is_symlink():
+                        continue
+                    resolved = full.resolve()
+                    if not resolved.is_relative_to(root):
+                        continue
+                    st = resolved.stat()
+                except OSError:
+                    continue
+                rel = resolved.relative_to(root).as_posix()
+                fdate = _extract_runtime_log_date(rel, st.st_mtime)
+                proc_m = _SCDFE_PROC_RE.match(fname)
+                proc_name = proc_m.group("proc") if proc_m else mod_name
+                all_files.append({
+                    "filename": rel,
+                    "basename": fname,
+                    "module": mod_name,
+                    "process": proc_name,
+                    "date": fdate,
+                    "size": st.st_size,
+                    "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                    "_mtime_ts": st.st_mtime,
+                    "_path": resolved,
+                })
+
+    all_files.sort(key=lambda item: (item["date"], item["_mtime_ts"], item["filename"]), reverse=True)
+    all_dates = sorted({f["date"] for f in all_files if f["date"]}, reverse=True)
+    total_bytes = sum(int(f["size"]) for f in all_files)
+
+    matched: list[dict[str, Any]] = []
+    for item in all_files:
+        if norm_date and item["date"] != norm_date:
+            continue
+        if fn_needle and fn_needle not in item["filename"].lower() and fn_needle not in item["basename"].lower():
+            continue
+        matched.append(item)
+
+    return {
+        "module": str(module or "all").strip().lower() or "all",
+        "directories": [{"module": m, "path": str(r)} for m, r in roots],
+        "dates": all_dates,
+        "total_files": len(all_files),
+        "total_bytes": total_bytes,
+        "matched_files": len(matched),
+        "matched_bytes": sum(int(f["size"]) for f in matched),
+        "files": matched,
+    }
+
+
 def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
-    """将全部 29 个 SCADA MCP Tools 注册到协议服务端。"""
+    """将全部 33 个 SCADA MCP Tools 注册到协议服务端。"""
 
     # =========================================================================
     # 一、态势与极地总览（4 个只读工具）
@@ -981,7 +1185,7 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
     )
 
     # =========================================================================
-    # 五、通信诊断、四遥点表、南极气象与运行日志（5 个工具）
+    # 五、通信诊断、四遥点表、南极气象与运行日志（9 个工具）
     # =========================================================================
 
     def _tool_comm_status(args: dict[str, Any]) -> dict[str, Any]:
@@ -1195,6 +1399,253 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
             },
             annotations=_RO_ANNOT,
             handler=_tool_search_logs,
+        )
+    )
+
+    def _tool_list_runtime_log_files(args: dict[str, Any]) -> dict[str, Any]:
+        module = _as_str(args, "module", "all") or "all"
+        date_str = _as_str(args, "date")
+        filename = _as_str(args, "filename")
+        limit = _as_int(args, "limit", 200, min_val=1, max_val=1000) or 200
+        cfg = ctx.call_portal("GET", "/api/logs/config", lambda: ctx.portal.get_log_retention_config())
+        scan = _scan_runtime_log_files(ctx, module=module, date_str=date_str, filename_filter=filename)
+        public_files = [
+            {k: v for k, v in item.items() if not k.startswith("_")}
+            for item in scan["files"][:limit]
+        ]
+        return {
+            "module": scan["module"],
+            "retention_days": cfg.get("retention_days", DEFAULT_LOG_RETENTION_DAYS),
+            "log_dir": cfg.get("log_dir", str(ctx.portal.d_log_dir)),
+            "directories": scan["directories"],
+            "dates": scan["dates"],
+            "total_files": scan["total_files"],
+            "matched_files": scan["matched_files"],
+            "total_bytes": scan["total_bytes"],
+            "matched_bytes": scan["matched_bytes"],
+            "truncated": scan["matched_files"] > limit,
+            "files": public_files,
+        }
+
+    server.register_tool(
+        ToolDef(
+            name="scada_list_runtime_log_files",
+            description="列出 SCADA 按天归档运行日志文件清单（支持按 date、filename 与 module 范围过滤，并返回可用日期与占用字节数）。",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "module": {
+                        "type": "string",
+                        "enum": ["all", "portal", "scdfe_d", "scdfe_c", "packet"],
+                        "description": "日志模块范围（默认 all，合并 scada_portal/scdfe_d 与 scdfe_c）",
+                        "default": "all",
+                    },
+                    "date": {"type": "string", "description": "按自然日过滤（YYYY-MM-DD 或 YYYYMMDD）"},
+                    "filename": {"type": "string", "description": "按文件名或相对路径关键字过滤"},
+                    "limit": {"type": "integer", "description": "最多返回文件数（1~1000，默认 200）", "default": 200},
+                },
+                "additionalProperties": False,
+            },
+            annotations=_RO_ANNOT,
+            handler=_tool_list_runtime_log_files,
+        )
+    )
+
+    def _tool_query_runtime_logs(args: dict[str, Any]) -> dict[str, Any]:
+        module = _as_str(args, "module", "all") or "all"
+        date_str = _as_str(args, "date")
+        filename = _as_str(args, "filename")
+        keyword = _as_str(args, "keyword")
+        level_raw = _as_str(args, "level")
+        level_filter = _normalize_runtime_log_level(level_raw, strict=True) if level_raw else ""
+        limit = _as_int(args, "limit", 200, min_val=1, max_val=2000) or 200
+        order = _as_str(args, "order", "desc").lower()
+        if order not in {"desc", "asc"}:
+            raise ValueError("order 仅支持 desc 或 asc")
+
+        scan = _scan_runtime_log_files(ctx, module=module, date_str=date_str, filename_filter=filename)
+        kw_lower = keyword.lower()
+        target_files = scan["files"]
+        # 优先精确匹配文件名/相对路径，否则遍历当前过滤集合（单次最多扫描 64 个文件防过载）
+        if filename:
+            norm_fn = filename.replace("\\", "/").lower()
+            exact = [f for f in target_files if f["filename"].lower() == norm_fn or f["basename"].lower() == norm_fn]
+            if exact:
+                target_files = exact
+        target_files = target_files[:64]
+
+        total_lines = 0
+        matched_lines = 0
+        items: list[dict[str, Any]] = []
+        scanned_names: list[str] = []
+        for fmeta in target_files:
+            fpath: Path = fmeta["_path"]
+            scanned_names.append(fmeta["filename"])
+            file_records: list[dict[str, Any]] = []
+            try:
+                with fpath.open("r", encoding="utf-8", errors="replace") as fp:
+                    for line_no, raw_line in enumerate(fp, start=1):
+                        if not raw_line.strip():
+                            continue
+                        total_lines += 1
+                        rec = _parse_runtime_log_line(raw_line, line_no)
+                        if level_filter and rec["level"] != level_filter:
+                            continue
+                        if kw_lower and kw_lower not in rec["raw"].lower():
+                            continue
+                        matched_lines += 1
+                        file_records.append({
+                            "filename": fmeta["filename"],
+                            "module": fmeta["module"],
+                            "date": fmeta["date"],
+                            **rec,
+                        })
+            except OSError:
+                continue
+            if order == "desc":
+                file_records.reverse()
+            items.extend(file_records)
+
+        if order == "asc":
+            # 文件按时间正序排列，行号保持正序
+            items.sort(key=lambda r: (r["date"], r["filename"], r["line_no"]))
+        truncated = len(items) > limit
+        return {
+            "module": scan["module"],
+            "date": _normalize_runtime_log_date(date_str),
+            "filename": filename,
+            "level": level_filter,
+            "keyword": keyword,
+            "order": order,
+            "scanned_files": len(scanned_names),
+            "files": scanned_names,
+            "total_lines": total_lines,
+            "matched_lines": matched_lines,
+            "truncated": truncated,
+            "items": items[:limit],
+        }
+
+    server.register_tool(
+        ToolDef(
+            name="scada_query_runtime_logs",
+            description="按日期、文件名、关键字、级别（INFO/WARNING/ERROR）与行数上限查询 SCADA 按天运行日志内容。",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "module": {
+                        "type": "string",
+                        "enum": ["all", "portal", "scdfe_d", "scdfe_c", "packet"],
+                        "description": "日志模块范围（默认 all）",
+                        "default": "all",
+                    },
+                    "date": {"type": "string", "description": "目标日期（YYYY-MM-DD 或 YYYYMMDD）"},
+                    "filename": {"type": "string", "description": "指定日志文件名或相对路径关键字"},
+                    "keyword": {"type": "string", "description": "日志正文关键字（不区分大小写）"},
+                    "level": {
+                        "type": "string",
+                        "enum": ["", "INFO", "WARNING", "ERROR", "DEBUG"],
+                        "description": "日志级别过滤（INFO / WARNING / ERROR）",
+                    },
+                    "limit": {"type": "integer", "description": "最多返回日志行数（1~2000，默认 200）", "default": 200},
+                    "order": {"type": "string", "enum": ["desc", "asc"], "description": "排序方向（默认 desc 最新优先）", "default": "desc"},
+                },
+                "additionalProperties": False,
+            },
+            annotations=_RO_ANNOT,
+            handler=_tool_query_runtime_logs,
+        )
+    )
+
+    def _tool_get_runtime_log_policy(args: dict[str, Any]) -> dict[str, Any]:
+        module = _as_str(args, "module", "all") or "all"
+        cfg = ctx.call_portal("GET", "/api/logs/config", lambda: ctx.portal.get_log_retention_config())
+        scan = _scan_runtime_log_files(ctx, module=module)
+        return {
+            "module": scan["module"],
+            "retention_days": cfg.get("retention_days", DEFAULT_LOG_RETENTION_DAYS),
+            "default_retention_days": DEFAULT_LOG_RETENTION_DAYS,
+            "min_retention_days": MIN_LOG_RETENTION_DAYS,
+            "max_retention_days": MAX_LOG_RETENTION_DAYS,
+            "log_dir": cfg.get("log_dir", str(ctx.portal.d_log_dir)),
+            "directories": scan["directories"],
+            "file_count": scan["total_files"],
+            "total_bytes": scan["total_bytes"],
+            "dates": scan["dates"],
+        }
+
+    server.register_tool(
+        ToolDef(
+            name="scada_get_runtime_log_policy",
+            description="获取 SCADA 运行日志保留策略与磁盘占用摘要（保留天数、日志目录、文件数、占用字节数与可用日期）。",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "module": {
+                        "type": "string",
+                        "enum": ["all", "portal", "scdfe_d", "scdfe_c", "packet"],
+                        "description": "统计范围（默认 all）",
+                        "default": "all",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            annotations=_RO_ANNOT,
+            handler=_tool_get_runtime_log_policy,
+        )
+    )
+
+    def _tool_set_runtime_log_retention(args: dict[str, Any]) -> dict[str, Any]:
+        ctx.require_write("设置运行日志保留天数并清理过期日志")
+        days = _as_int(
+            args,
+            "retention_days",
+            DEFAULT_LOG_RETENTION_DAYS,
+            min_val=MIN_LOG_RETENTION_DAYS,
+            max_val=MAX_LOG_RETENTION_DAYS,
+        )
+        assert days is not None
+        updated = ctx.call_portal(
+            "PUT",
+            "/api/logs/config",
+            lambda: ctx.portal.set_log_retention_days(days),
+            payload={"retention_days": days},
+        )
+        cleanup = ctx.call_portal(
+            "POST",
+            "/api/logs/cleanup",
+            lambda: ctx.portal.cleanup_expired_logs(),
+            payload={},
+        )
+        scan = _scan_runtime_log_files(ctx, module="all")
+        return {
+            "ok": True,
+            "retention_days": updated.get("retention_days", days),
+            "log_dir": updated.get("log_dir", str(ctx.portal.d_log_dir)),
+            "updated_at": updated.get("updated_at"),
+            "cleanup": cleanup,
+            "file_count": scan["total_files"],
+            "total_bytes": scan["total_bytes"],
+        }
+
+    server.register_tool(
+        ToolDef(
+            name="scada_set_runtime_log_retention",
+            description="设置 SCADA 运行日志保留天数（1~3650 天，默认 90）并立即触发一次过期日志文件清理（受 --read-only 保护）。",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "retention_days": {
+                        "type": "integer",
+                        "description": "日志保留天数（1~3650，默认 90）",
+                        "default": DEFAULT_LOG_RETENTION_DAYS,
+                        "minimum": MIN_LOG_RETENTION_DAYS,
+                        "maximum": MAX_LOG_RETENTION_DAYS,
+                    },
+                },
+                "additionalProperties": False,
+            },
+            annotations=_OPS_WRITE_ANNOT,
+            handler=_tool_set_runtime_log_retention,
         )
     )
 

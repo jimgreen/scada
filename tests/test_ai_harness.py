@@ -93,7 +93,7 @@ class ScadaAiHarnessTests(unittest.TestCase):
         st, _, data = self._http("GET", "/api/ai/config")
         self.assertEqual(st, 200)
         cfg = json.loads(data)
-        self.assertEqual(cfg["tools_count"], 30)  # 29 SCADA MCP tools + 1 ui_navigate
+        self.assertEqual(cfg["tools_count"], 34)  # 33 SCADA MCP tools + 1 ui_navigate
 
         # 写入 API Key 后接口只能回传脱敏值，绝不回传明文
         st, _, data = self._http(
