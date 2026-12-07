@@ -16,6 +16,7 @@ import json
 import logging
 from pathlib import Path
 import socket
+import ssl
 import threading
 import time
 from typing import Any
@@ -37,11 +38,37 @@ _GET_CACHE_MAX_ENTRIES = 64
 
 
 def _default_local_service_url(service: str) -> str:
-    """根据 config.py 动态拼装本机协同服务的默认 HTTP 地址。"""
+    """根据 config.py 与本地 TLS 证书配置动态拼装本机协同服务的默认地址。"""
+    from core.web_tls import resolve_tls_paths
+
     host = config.get_host()
     if host in {"0.0.0.0", "::", ""}:
         host = "127.0.0.1"
-    return f"http://{host}:{config.get_port(service)}"
+    host_part = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    project_root = Path(__file__).resolve().parents[1]
+    try:
+        tls_enabled = resolve_tls_paths(auto_discover=True, project_root=project_root) is not None
+    except (OSError, ValueError):
+        tls_enabled = False
+    scheme = "https" if tls_enabled else "http"
+    return f"{scheme}://{host_part}:{config.get_port(service)}"
+
+
+def _local_ssl_context() -> ssl.SSLContext:
+    """构建本机 HTTPS 桥接 SSL 上下文，自动信任共享证书目录中的 rootCA.crt。"""
+    from core.web_tls import default_cert_search_dirs
+
+    ctx = ssl.create_default_context()
+    project_root = Path(__file__).resolve().parents[1]
+    for directory in default_cert_search_dirs(project_root):
+        ca_file = directory / "rootCA.crt"
+        if ca_file.is_file():
+            try:
+                ctx.load_verify_locations(cafile=str(ca_file))
+                break
+            except (OSError, ssl.SSLError):
+                pass
+    return ctx
 
 
 class ScadaMcpContext:
@@ -198,7 +225,7 @@ class ScadaMcpContext:
         conn = conns.get(pool_key)
         if conn is None:
             if scheme == "https":
-                conn = http.client.HTTPSConnection(host, port, timeout=timeout)
+                conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=_local_ssl_context())
             else:
                 conn = http.client.HTTPConnection(host, port, timeout=timeout)
             conns[pool_key] = conn
