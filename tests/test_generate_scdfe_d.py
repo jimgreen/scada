@@ -238,6 +238,26 @@ class GenerateScdfeDTests(unittest.TestCase):
         env_yc = {item["name"] for item in devices["Environment"]["yc"]}
         self.assertTrue({"wind_speed", "air_temp", "solar_irradiance", "air_pressure"} <= env_yc)
 
+        # 验证交流发电机/负荷/开关均含三相线电压、三相相电压与三相电流
+        ac_expected = {"uab", "ubc", "uca", "ua", "ub", "uc", "ia", "ib", "ic"}
+        for tbl in ("ACGenerator", "ACLoad", "ACBreak"):
+            yc_names = {item["name"] for item in devices[tbl]["yc"]}
+            self.assertTrue(ac_expected <= yc_names, f"{tbl} 缺少交流电压/电流：{ac_expected - yc_names}")
+
+        # 验证直流发电机/负荷/开关均含直流电压与电流
+        for tbl in ("DCGenerator", "DCLoad", "DCBreak"):
+            yc_names = {item["name"] for item in devices[tbl]["yc"]}
+            self.assertTrue({"u", "i"} <= yc_names, f"{tbl} 缺少直流电压/电流")
+
+        # 验证变流器交流端三相线电压/相电压/相电流与直流端电压/电流
+        dcac_yc = {item["name"] for item in devices["DCACConverter"]["yc"]}
+        self.assertTrue(
+            {"ac_uab", "ac_ubc", "ac_uca", "ac_ua", "ac_ub", "ac_uc", "ac_ia", "ac_ib", "ac_ic", "dc_u", "dc_i"}
+            <= dcac_yc
+        )
+        dcdc_yc = {item["name"] for item in devices["DCDCConverter"]["yc"]}
+        self.assertTrue({"i_u", "i_i", "j_u", "j_i"} <= dcdc_yc)
+
     def test_scene_level_meas_fallback_in_scene_runtime_layout(self):
         """验证 <workspace>/<scene>/<runtime> 布局下可回退查找 <workspace>/<scene>/model/devices.meas。"""
         with tempfile.TemporaryDirectory() as tmp:
