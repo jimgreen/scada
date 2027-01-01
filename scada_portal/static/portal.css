@@ -350,6 +350,9 @@ html[data-color-scheme="light"] .portal-sidebar {
   --sidebar-w: 58px;
   grid-template-columns: 58px minmax(0, 1fr);
 }
+.portal-shell.sidebar-docked:not(.sidebar-hidden) .portal-sidebar {
+  transition: none !important;
+}
 .portal-shell.sidebar-docked:not(.sidebar-hidden) .sidebar-edge-trigger,
 .portal-shell.sidebar-rail:not(.sidebar-hidden) .sidebar-edge-trigger {
   display: none;
@@ -9690,4 +9693,160 @@ html[data-theme] button.ai-q-btn.danger:hover {
   display: flex;
   justify-content: flex-end;
   gap: 7px;
+}
+
+
+/* =========================================================================
+   全平台统一左侧栏规范覆盖层（对标 FES：顶栏 [◧] + 左栏 [悬浮|内嵌][<] + 无框分组 + 3px 竖条）
+   ========================================================================= */
+.portal-sidebar-toggle {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  padding: 0 !important;
+  margin-right: 4px;
+  border-radius: 6px !important;
+  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.28)) !important;
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.55)) !important;
+  color: var(--text-secondary, #94a3b8) !important;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+.portal-sidebar-toggle:hover,
+.portal-sidebar-toggle.is-active {
+  border-color: var(--accent, #38bdf8) !important;
+  color: var(--accent, #38bdf8) !important;
+  background: var(--accent-soft, rgba(56, 189, 248, 0.14)) !important;
+}
+.portal-sidebar-toggle svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.portal-sidebar {
+  width: var(--sidebar-w, 204px);
+}
+.portal-sidebar .sidebar-mode-bar {
+  padding: 2px 2px 8px !important;
+  margin-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color, rgba(148, 163, 184, 0.24)) 65%, transparent) !important;
+}
+.portal-sidebar .sidebar-mode-seg {
+  display: inline-flex !important;
+  gap: 2px !important;
+  padding: 2px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: color-mix(in srgb, var(--text-primary, #f8fafc) 8%, transparent) !important;
+}
+html[data-theme] .portal-sidebar .sidebar-mode-seg button.sidebar-mode-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 7px !important;
+  border: 0 !important;
+  border-radius: 5px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  background: transparent !important;
+  color: var(--sidebar-text, #cbd5e1) !important;
+  opacity: 0.78;
+  box-shadow: none !important;
+}
+html[data-theme] .portal-sidebar .sidebar-mode-seg button.sidebar-mode-btn:hover {
+  opacity: 1;
+}
+html[data-theme] .portal-sidebar .sidebar-mode-seg button.sidebar-mode-btn.active {
+  background: var(--accent, #38bdf8) !important;
+  color: var(--accent-contrast, #04131e) !important;
+  opacity: 1;
+}
+html[data-theme] .portal-sidebar button.sidebar-hide-btn {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  border-radius: 6px !important;
+  border: 1px solid color-mix(in srgb, var(--border-color, rgba(148, 163, 184, 0.28)) 70%, transparent) !important;
+  background: transparent !important;
+  color: var(--sidebar-text, #cbd5e1) !important;
+  box-shadow: none !important;
+}
+
+/* 去除分组头厚重胶囊边框，统一为纯文本小标题 + 极简小箭头 */
+html[data-theme] .portal-sidebar button.sb-acc-head,
+html[data-color-scheme] .portal-sidebar button.sb-acc-head {
+  padding: 10px 10px 4px !important;
+  min-height: 24px !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.05em !important;
+  color: var(--sidebar-title, #64748b) !important;
+}
+html[data-theme] .portal-sidebar button.sb-acc-head .sb-acc-icon {
+  display: none !important;
+}
+html[data-theme] .portal-sidebar button.sb-acc-head:hover {
+  background: transparent !important;
+  color: var(--sidebar-active-text, #f8fafc) !important;
+}
+
+/* 菜单项统一 34px 紧凑无外框 + 3px 主题竖条 */
+html[data-theme] .portal-sidebar .portal-nav button.nav-item,
+html[data-color-scheme] .portal-sidebar .portal-nav button.nav-item {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 10px !important;
+  gap: 8px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+html[data-theme] .portal-sidebar .portal-nav button.nav-item:hover {
+  background: var(--sidebar-hover, rgba(255, 255, 255, 0.06)) !important;
+}
+html[data-theme] .portal-sidebar .portal-nav button.nav-item.active,
+html[data-color-scheme="light"] .portal-sidebar .portal-nav button.nav-item.active {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: var(--sidebar-active-bg, rgba(56, 189, 248, 0.14)) !important;
+  color: var(--sidebar-active-text, #f8fafc) !important;
+  font-weight: 600 !important;
+}
+html[data-color-scheme="light"] .portal-sidebar .portal-nav button.nav-item.active {
+  color: var(--accent, #0284c7) !important;
+}
+.portal-nav {
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent !important;
+}
+.portal-nav::-webkit-scrollbar {
+  width: 5px;
+}
+.portal-nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+.portal-nav::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
 }

@@ -8137,14 +8137,23 @@
     const resizerEl = $("#sb-resizer");
     const trigger = $("#sidebar-edge-trigger");
     const hideBtn = $("#sidebar-hide-btn");
+    const topToggleBtn = $("#portal-sidebar-toggle");
     if (!shell || !sidebar || !navEl) return;
+
+    const SB_TXT = {
+      "zh-CN": { floating: "悬浮", docked: "内嵌", hide: "隐藏左栏", show: "展开左栏" },
+      "en-US": { floating: "Float", docked: "Dock", hide: "Hide sidebar", show: "Show sidebar" },
+      "ru-RU": { floating: "Поверх", docked: "Встр.", hide: "Скрыть панель", show: "Показать панель" },
+    };
+    const getSbTxt = () => SB_TXT[document.documentElement.lang] || SB_TXT["zh-CN"];
 
     let prefs = { mode: "floating", hidden: true, width: DEFAULT_W };
     try {
       const saved = JSON.parse(localStorage.getItem(SB_KEY) || "null");
       if (saved && ["floating", "docked", "rail"].includes(saved.mode)) {
-        prefs.mode = saved.mode;
-        prefs.hidden = saved.mode === "floating" ? true : Boolean(saved.hidden);
+        // 统一为双模式（floating / docked），兼容旧 rail 缓存平滑迁移
+        prefs.mode = saved.mode === "docked" ? "docked" : "floating";
+        prefs.hidden = prefs.mode === "floating" ? true : Boolean(saved.hidden);
         if (Number.isFinite(Number(saved.width))) {
           prefs.width = Math.max(MIN_W, Math.min(MAX_W, Math.round(Number(saved.width))));
         }
@@ -8437,22 +8446,40 @@
       });
     });
 
-    // ② 三态模式控制（悬浮 / 内嵌 / 图标轨）+ 边缘呼出
+    // ② 双态模式控制（悬浮 / 内嵌）+ 顶栏显隐开关 + 边缘呼出
     let hideTimer = null;
+    const syncToggleBtn = () => {
+      const txt = getSbTxt();
+      const fSpan = sidebar.querySelector('[data-sb-label="floating"]');
+      const dSpan = sidebar.querySelector('[data-sb-label="docked"]');
+      if (fSpan) fSpan.textContent = txt.floating;
+      if (dSpan) dSpan.textContent = txt.docked;
+      if (hideBtn) {
+        hideBtn.title = txt.hide;
+        hideBtn.setAttribute("aria-label", txt.hide);
+      }
+      const visible = prefs.mode === "docked" ? !prefs.hidden : sidebar.classList.contains("is-open");
+      if (topToggleBtn) {
+        topToggleBtn.classList.toggle("is-active", visible);
+        topToggleBtn.title = visible ? txt.hide : txt.show;
+        topToggleBtn.setAttribute("aria-label", visible ? txt.hide : txt.show);
+        topToggleBtn.setAttribute("aria-expanded", String(visible));
+      }
+    };
     const syncUi = () => {
       const isDocked = prefs.mode === "docked";
-      const isRail = prefs.mode === "rail";
       closeFlyout();
       shell.classList.toggle("sidebar-docked", isDocked);
-      shell.classList.toggle("sidebar-rail", isRail);
-      shell.classList.toggle("sidebar-hidden", (isDocked || isRail) && prefs.hidden);
-      shell.style.setProperty("--sidebar-w", isRail ? "58px" : `${prefs.width}px`);
-      if (isDocked || isRail) {
+      shell.classList.remove("sidebar-rail");
+      shell.classList.toggle("sidebar-hidden", isDocked && prefs.hidden);
+      shell.style.setProperty("--sidebar-w", `${prefs.width}px`);
+      if (isDocked) {
         sidebar.classList.remove("is-open");
       }
       sidebar.querySelectorAll("[data-sb-mode]").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.sbMode === prefs.mode);
       });
+      syncToggleBtn();
       triggerLayoutReflow();
     };
 
@@ -8463,6 +8490,7 @@
         hideTimer = null;
       }
       sidebar.classList.add("is-open");
+      syncToggleBtn();
       requestAnimationFrame(() => syncIndicator(true));
     };
 
@@ -8472,29 +8500,50 @@
       hideTimer = setTimeout(() => {
         hideTimer = null;
         sidebar.classList.remove("is-open");
+        syncToggleBtn();
       }, delay);
     };
 
     sidebar.querySelectorAll("[data-sb-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const nextMode = ["docked", "rail"].includes(btn.dataset.sbMode) ? btn.dataset.sbMode : "floating";
+        const nextMode = btn.dataset.sbMode === "docked" ? "docked" : "floating";
         prefs.mode = nextMode;
         prefs.hidden = nextMode === "floating";
         persist();
         syncUi();
+        if (nextMode === "floating") openFloating();
       });
     });
 
+    topToggleBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (prefs.mode === "docked") {
+        prefs.hidden = !prefs.hidden;
+        persist();
+        syncUi();
+      } else if (sidebar.classList.contains("is-open")) {
+        if (hideTimer) clearTimeout(hideTimer);
+        sidebar.classList.remove("is-open");
+        syncToggleBtn();
+      } else {
+        openFloating();
+      }
+    });
+
     hideBtn?.addEventListener("click", () => {
-      if (prefs.mode === "docked" || prefs.mode === "rail") {
+      if (prefs.mode === "docked") {
         prefs.hidden = true;
         persist();
         syncUi();
       } else {
         if (hideTimer) clearTimeout(hideTimer);
         sidebar.classList.remove("is-open");
+        syncToggleBtn();
       }
     });
+    if (typeof MutationObserver === "function") {
+      new MutationObserver(syncToggleBtn).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+    }
 
     trigger?.addEventListener("mouseenter", () => {
       if (prefs.mode === "floating") openFloating();

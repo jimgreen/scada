@@ -8,6 +8,7 @@ import config
 ASSET_DIR = Path(__file__).with_name("web_static")
 ASSETS = {"workbench.css": "text/css; charset=utf-8",
           "ui-theme.css": "text/css; charset=utf-8",
+          "theme-init.js": "application/javascript; charset=utf-8",
           "ui-i18n.js": "application/javascript; charset=utf-8",
           "audit-client.js": "application/javascript; charset=utf-8",
           "workbench.js": "application/javascript; charset=utf-8",
@@ -177,7 +178,7 @@ def render_workbench(data: bytes, module: str, filename: str) -> bytes:
     html = data.decode("utf-8")
     default_theme = 'sci-fi-cyan" data-color-scheme="dark' if module == "d" else 'minimalist-light" data-color-scheme="light'
     html = html.replace("<html ", f'<html data-theme="{default_theme}" ', 1)
-    html = html.replace("<head>", '<head><script src="/static/audit-client.js"></script>', 1)
+    html = html.replace("<head>", '<head><script src="/static/theme-init.js"></script><script src="/static/audit-client.js"></script>', 1)
     head_extra = '<link rel="stylesheet" href="/static/workbench.css"><link rel="stylesheet" href="/static/database-selector.css"><link rel="stylesheet" href="/static/file-export.css?v=4"><link rel="stylesheet" href="/static/time-window.css?v=1">'
     if "/static/ui-theme.css" not in html:
         head_extra += '<link rel="stylesheet" href="/static/ui-theme.css">'

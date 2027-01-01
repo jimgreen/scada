@@ -2398,8 +2398,9 @@
     if (mode === '/') drawDkPerfChart();
   });
 
-  // 左侧导航栏高质感交互控制（①滑动指示器 ②悬浮/内嵌/图标轨三态 ③手风琴分组 ④浮出式菜单 ⑤拖拽调宽）
+  // 左侧导航栏高质感交互控制（已由全平台统一 workbench.js 双模式侧栏接管，停用旧三态/手风琴注入避免重复按钮与切页闪烁）
   (() => {
+    return;
     const SB_KEY = 'scada_sidebar_prefs';
     const ACC_KEY = 'scada_d_nav_acc';
     const DEFAULT_W = 216;
