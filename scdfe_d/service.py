@@ -1159,9 +1159,10 @@ class DeviceStore:
             entry = None
         try:
             if entry is None:
-                con = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=3)
+                con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
                 try:
                     con.row_factory = sqlite3.Row
+                    con.execute("PRAGMA busy_timeout=10000")
                     con.execute("PRAGMA temp_store=MEMORY")
                     if con.execute("PRAGMA application_id").fetchone()[0] != 0:
                         raise ApiError(400, "请选择 scdfe_c 的采集业务数据库")

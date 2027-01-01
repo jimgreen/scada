@@ -347,7 +347,8 @@ class DatabaseSelectionMixin:
                         if row and row[0]:
                             self.check_log_paths(path.parent / row[0])
                     return
-                with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as con:
+                with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=10.0)) as con:
+                    con.execute("PRAGMA busy_timeout=10000")
                     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fes_scdfe_c_define'").fetchone():
                         row = con.execute('SELECT log_dir FROM fes_scdfe_c_define WHERE id=1').fetchone()
                         if row and row[0]:

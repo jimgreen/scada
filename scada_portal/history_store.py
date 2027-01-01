@@ -13,32 +13,63 @@ LOG = logging.getLogger("scada.portal.store")
 
 
 class ReadOnlyConnPool:
-    """线程局部只读 SQLite 连接复用池，避免高频轮询反复 open/close 带来的 WAL 开销。"""
+    """线程局部只读 SQLite 连接复用池，支持死线程与空闲 TTL 自动回收，避免句柄泄漏与锁文件。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, idle_ttl_seconds: float = 30.0, reap_interval_seconds: float = 10.0) -> None:
         self._local = threading.local()
         self._lock = threading.Lock()
         self._all_conns: set[sqlite3.Connection] = set()
+        # 连接元数据：conn -> (owner_tid, last_used_mono, in_use)
+        self._meta: dict[sqlite3.Connection, list[Any]] = {}
+        self._idle_ttl = max(2.0, float(idle_ttl_seconds))
+        self._reap_interval = max(1.0, float(reap_interval_seconds))
+        self._last_reap_mono = 0.0
         self._closed = False
 
     def _file_identity(self, db_path: Path) -> tuple[int, int]:
         st = db_path.stat()
         return (getattr(st, "st_ino", 0), getattr(st, "st_dev", 0))
 
+    def _reap_stale(self, *, force: bool = False) -> None:
+        """回收已退出请求线程遗留或空闲超时的只读连接（适配 ThreadingHTTPServer）。"""
+        now = time.monotonic()
+        with self._lock:
+            if not force and len(self._meta) <= 8 and (now - self._last_reap_mono) < self._reap_interval:
+                return
+            self._last_reap_mono = now
+            alive_tids = {t.ident for t in threading.enumerate() if t.ident is not None}
+            stale: list[sqlite3.Connection] = []
+            for c, info in list(self._meta.items()):
+                owner_tid, last_used, in_use = info[0], info[1], info[2]
+                if owner_tid not in alive_tids or (not in_use and (now - last_used) >= self._idle_ttl):
+                    stale.append(c)
+                    self._meta.pop(c, None)
+                    self._all_conns.discard(c)
+        for c in stale:
+            try:
+                if c.in_transaction:
+                    c.rollback()
+                c.close()
+            except Exception:
+                pass
+
     @contextmanager
-    def acquire(self, db_path: Path, *, timeout: float = 10.0):
-        """获取当前线程复用的只读连接，文件被替换或损坏时自动重建；池关闭后退化为一次性短连接。"""
+    def acquire(self, db_path: Path, *, timeout: float = 10.0, pooled: bool = True):
+        """获取只读连接；pooled=False 时使用一次性短连接读完即关（适用于 devices.db 等低频/易替换共享库）。"""
         if not db_path.is_file():
             raise FileNotFoundError(f"数据库不存在：{db_path}")
-        if self._closed:
-            tmp = sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True, timeout=timeout)
+        if self._closed or not pooled:
+            tmp = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=timeout)
             try:
                 tmp.row_factory = sqlite3.Row
                 tmp.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
+                tmp.execute("PRAGMA query_only=ON")
                 yield tmp
             finally:
                 tmp.close()
             return
+
+        self._reap_stale()
         key = str(db_path.resolve())
         ident = self._file_identity(db_path)
         cache: dict[str, tuple[tuple[int, int], sqlite3.Connection]] = getattr(self._local, "conns", None)
@@ -53,6 +84,9 @@ class ReadOnlyConnPool:
             if cached_ident == ident:
                 with self._lock:
                     still_open = cached_conn in self._all_conns
+                    if still_open and cached_conn in self._meta:
+                        self._meta[cached_conn][1] = time.monotonic()
+                        self._meta[cached_conn][2] = True
                 if still_open:
                     conn = cached_conn
                 else:
@@ -61,9 +95,9 @@ class ReadOnlyConnPool:
                 self._discard_conn(cache, key, cached_conn)
 
         if conn is None:
-            # 按线程局部隔离复用，绝不跨线程并发使用；开启 check_same_thread=False 仅用于停机时主线程 close_all() 彻底释放句柄
+            # 按线程局部隔离复用，绝不跨线程并发使用；开启 check_same_thread=False 仅用于死线程回收与停机释放句柄
             conn = sqlite3.connect(
-                f"{db_path.as_uri()}?mode=ro",
+                f"{db_path.resolve().as_uri()}?mode=ro",
                 uri=True,
                 timeout=timeout,
                 check_same_thread=False,
@@ -75,11 +109,13 @@ class ReadOnlyConnPool:
             conn.execute("PRAGMA cache_size=-32768")
             conn.execute("PRAGMA query_only=ON")
             cache[key] = (ident, conn)
+            tid = threading.get_ident()
             with self._lock:
                 if self._closed:
                     cache.pop(key, None)
                 else:
                     self._all_conns.add(conn)
+                    self._meta[conn] = [tid, time.monotonic(), True]
 
         try:
             yield conn
@@ -95,6 +131,12 @@ class ReadOnlyConnPool:
                         conn.rollback()
                 except sqlite3.Error:
                     self._discard_conn(cache, key, conn)
+                else:
+                    with self._lock:
+                        info = self._meta.get(conn)
+                        if info is not None:
+                            info[1] = time.monotonic()
+                            info[2] = False
 
     def _discard_conn(
         self,
@@ -105,6 +147,7 @@ class ReadOnlyConnPool:
         cache.pop(key, None)
         with self._lock:
             self._all_conns.discard(conn)
+            self._meta.pop(conn, None)
         try:
             conn.close()
         except Exception:
@@ -116,6 +159,7 @@ class ReadOnlyConnPool:
             self._closed = True
             conns = list(self._all_conns)
             self._all_conns.clear()
+            self._meta.clear()
         for conn in conns:
             try:
                 if conn.in_transaction:

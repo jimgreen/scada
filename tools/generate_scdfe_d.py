@@ -1112,9 +1112,38 @@ def generate_scdfe_d(
             raise ValueError(validation["message"])
 
         if force:
+            sidecar_locked = False
             for suffix in ("-wal", "-shm", "-journal"):
-                Path(str(target_file) + suffix).unlink(missing_ok=True)
-            os.replace(staged_path, target_file)
+                sidecar = Path(str(target_file) + suffix)
+                if sidecar.exists():
+                    try:
+                        sidecar.unlink(missing_ok=True)
+                    except OSError as exc:
+                        if isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in {5, 32, 33}:
+                            sidecar_locked = True
+                        else:
+                            raise
+            replaced = False
+            if not sidecar_locked:
+                try:
+                    os.replace(staged_path, target_file)
+                    replaced = True
+                except OSError as exc:
+                    if not (isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in {5, 32, 33}):
+                        raise
+            if not replaced:
+                # Windows 下若目标库正被运行中的 scdfe_d / scada_portal 打开，回退 SQLite 在线事务热替换
+                with closing(sqlite3.connect(staged_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10.0)) as src_con:
+                    src_con.execute("PRAGMA busy_timeout=10000")
+                    with closing(sqlite3.connect(str(target_file), timeout=10.0, isolation_level=None)) as dst_con:
+                        dst_con.execute("PRAGMA busy_timeout=10000")
+                        dst_con.execute("BEGIN IMMEDIATE")
+                        dst_con.execute("ROLLBACK")
+                        src_con.backup(dst_con, pages=128, sleep=0.05)
+                        try:
+                            dst_con.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                        except sqlite3.Error:
+                            pass
         else:
             os.link(staged_path, target_file)
 

@@ -532,8 +532,10 @@ class PortalService:
         return preferred
 
     @contextmanager
-    def _open_readonly(self, db_path: Path):
-        with self._ro_pool.acquire(db_path, timeout=10.0) as conn:
+    def _open_readonly(self, db_path: Path, *, pooled: bool = True):
+        # 模型库（devices.db）属低频读、易由图模/RTDB 外部发布的共享库，强制短连接读完即关，避免 Windows 长期锁句柄
+        use_pool = pooled and (db_path.resolve() != self.model_db.resolve())
+        with self._ro_pool.acquire(db_path, timeout=10.0, pooled=use_pool) as conn:
             yield conn
 
     @contextmanager
@@ -2153,10 +2155,10 @@ class PortalService:
         return self.svg_path.read_bytes()
 
     def _read_model_params(self) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]:
-        """读取 model/devices.db 全部设备静态参数（主表 + 扩展表），按 mtime 缓存。"""
+        """读取 model/devices.db 全部设备静态参数（主表 + 扩展表），按主库与 WAL 指纹缓存。"""
         if not self.model_db.is_file():
             return {}, {}
-        mtime = self.model_db.stat().st_mtime_ns
+        mtime = self._db_file_sig(self.model_db)
         if self._model_params_cache is not None and self._model_params_cache[0] == mtime:
             return self._model_params_cache[1]
 
