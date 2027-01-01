@@ -1,6 +1,6 @@
 # 南极秦岭站综合能量管理系统（SCADA）MCP 服务接入指南
 
-`scada_mcp` 将现有 `scada_portal`（8981 监控门户）与 `scdfe_d`（8980 设备量测与控调工作台）的全部核心功能封装为标准 **MCP（Model Context Protocol，兼容 `2025-03-26` / `2024-11-05`）** 服务，供 Claude Desktop、Cursor、Antigravity、VS Code Copilot、Dify/n8n 及自定义 AI Agent 调用。
+`scada_mcp` 将现有 `scada_portal`（8981 监控门户）与 `scdfe_d`（8980 设备量测与控调工作台）的全部核心功能封装为标准 **MCP（Model Context Protocol，`2026-07-28` 无状态协议，含 `server/discover` 并支持 `2025-11-25` / `2025-06-18` / `2025-03-26` / `2024-11-05`）** 服务，供 Claude Desktop、Cursor、Antigravity、VS Code Copilot、Dify/n8n 及自定义 AI Agent 调用。
 
 - **零第三方依赖**：纯 Python 3.11+ 标准库实现，保持南极离线单机开箱即用。
 - **在线协同 + 离线直连**：默认自动检测运行中的 `8981` / `8980` 服务复用热缓存并实时推送大屏 SSE；若 Web 服务未启动或显式指定 `--direct-only`，自动无缝回退直连本地 SQLite 工作区。
