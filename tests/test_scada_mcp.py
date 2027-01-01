@@ -745,6 +745,123 @@ class ScadaMcpTests(unittest.TestCase):
         self.assertTrue(is_err)
         self.assertIn("只读模式", ro_blk["error"])
 
+    def test_09_mcp_2026_07_28_discover_stateless_and_acdc_telemetry(self):
+        """验证 SCADA MCP 2026-07-28 无状态调用、server/discover、头/_meta 校验及 scdfe_d 新增三相/直流遥测映射。"""
+        mcp, ctx = build_mcp_server(
+            workspace_root=self.paths["root"],
+            runtime_name="realtime",
+            scene_name="qinling",
+            direct_only=True,
+        )
+        httpd = make_http_server("127.0.0.1", 0, mcp=mcp, ctx=ctx)
+        port = httpd.server_port
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (httpd.shutdown(), httpd.server_close(), t.join(5)))
+
+        def req(method: str, path: str, body: dict | None = None, headers: dict | None = None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            hdrs = dict(headers or {})
+            raw = None
+            if body is not None:
+                raw = json.dumps(body).encode("utf-8")
+                hdrs.setdefault("Content-Type", "application/json")
+            conn.request(method, path, body=raw, headers=hdrs)
+            resp = conn.getresponse()
+            data = resp.read()
+            resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+            conn.close()
+            return resp.status, resp_headers, data
+
+        meta_2026 = {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": {"name": "scada-modern-test", "version": "1.0"},
+        }
+
+        # 1. GET /mcp 宣告最新 2026-07-28
+        st, hdrs, data = req("GET", "/mcp")
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("mcp-protocol-version"), "2026-07-28")
+        info = json.loads(data.decode("utf-8"))
+        self.assertEqual(info["protocol_version"], "2026-07-28")
+        self.assertEqual(info["supported_protocol_versions"][0], "2026-07-28")
+
+        # 2. 无需 initialize / Mcp-Session-Id，单次 POST 调用 server/discover
+        st, hdrs, data = req(
+            "POST",
+            "/mcp",
+            {"jsonrpc": "2.0", "id": 101, "method": "server/discover", "params": {"_meta": meta_2026}},
+            {"MCP-Protocol-Version": "2026-07-28"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("mcp-protocol-version"), "2026-07-28")
+        self.assertNotIn("mcp-session-id", hdrs)
+        disc = json.loads(data.decode("utf-8"))["result"]
+        self.assertEqual(disc["supportedVersions"][0], "2026-07-28")
+        self.assertEqual(disc["resultType"], "complete")
+        self.assertEqual(disc["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "qinling-scada-mcp")
+
+        # 3. 无需会话单次 POST 调用 tools/list 与 tools/call
+        st, hdrs, data = req(
+            "POST",
+            "/mcp",
+            {"jsonrpc": "2.0", "id": 102, "method": "tools/list", "params": {"_meta": meta_2026}},
+            {"MCP-Protocol-Version": "2026-07-28"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("mcp-protocol-version"), "2026-07-28")
+        tl_res = json.loads(data.decode("utf-8"))["result"]
+        self.assertEqual(len(tl_res["tools"]), 33)
+        self.assertEqual(tl_res["resultType"], "complete")
+        detail_tool = next(t for t in tl_res["tools"] if t["name"] == "scada_get_device_detail")
+        self.assertIn("ua/ub/uc", detail_tool["description"])
+        self.assertIn("ac_uab", detail_tool["description"])
+
+        st, hdrs, data = req(
+            "POST",
+            "/mcp",
+            {
+                "jsonrpc": "2.0",
+                "id": 103,
+                "method": "tools/call",
+                "params": {"name": "scada_health", "arguments": {}, "_meta": meta_2026},
+            },
+            {"MCP-Protocol-Version": "2026-07-28"},
+        )
+        self.assertEqual(st, 200)
+        tc_res = json.loads(data.decode("utf-8"))["result"]
+        self.assertFalse(tc_res["isError"])
+        self.assertEqual(tc_res["resultType"], "complete")
+
+        # 4. Header 与 _meta 不一致 -> HTTP 400 + -32020
+        st, _, data = req(
+            "POST",
+            "/mcp",
+            {"jsonrpc": "2.0", "id": 104, "method": "ping", "params": {"_meta": meta_2026}},
+            {"MCP-Protocol-Version": "2025-03-26"},
+        )
+        self.assertEqual(st, 400)
+        self.assertEqual(json.loads(data.decode("utf-8"))["error"]["code"], -32020)
+
+        # 5. 不支持的协议版本 -> HTTP 400 + -32022
+        st, _, data = req(
+            "POST",
+            "/mcp",
+            {"jsonrpc": "2.0", "id": 105, "method": "ping", "params": {}},
+            {"MCP-Protocol-Version": "2099-01-01"},
+        )
+        self.assertEqual(st, 400)
+        err = json.loads(data.decode("utf-8"))["error"]
+        self.assertEqual(err["code"], -32022)
+        self.assertIn("2026-07-28", err["data"]["supported"])
+
+        # 6. 验证 scdfe_d 提交 839136a 新增三相相电压 ua/ub/uc 与变流器 ac_ua/ac_ia/dc_u/dc_i 遥测元数据映射完整
+        from scada_portal.service import METRIC_META
+
+        for metric_key in ("ua", "ub", "uc", "ac_uab", "ac_ubc", "ac_uca", "ac_ua", "ac_ub", "ac_uc", "ac_ia", "ac_ib", "ac_ic", "dc_u", "dc_i"):
+            self.assertIn(metric_key, METRIC_META)
+
 
 if __name__ == "__main__":
     unittest.main()

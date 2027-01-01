@@ -789,11 +789,15 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
     server.register_tool(
         ToolDef(
             name="scada_get_device_detail",
-            description="获取单台设备的完整实时画像：全部量测（当前值/质量/RTU点号/上下限）、可控点清单（YK/YT 闭锁与边界）及 scdfe_d 底层工程宽表参数。",
+            description=(
+                "获取单台设备的完整实时画像：全部量测（当前值/质量/RTU点号/上下限，含交流设备三相线电压 uab/ubc/uca、"
+                "三相相电压 ua/ub/uc、三相电流 ia/ib/ic，直流设备直流电压电流 u/i，以及变流器交流侧 ac_uab..ac_ic 与直流侧 dc_u/dc_i、i_u/i_i/j_u/j_i）、"
+                "可控点清单（YK/YT 闭锁与边界）及 scdfe_d 底层工程宽表参数。"
+            ),
             input_schema={
                 "type": "object",
                 "properties": {
-                    "table_name": {"type": "string", "description": "设备实体表名（如 ACWindGen / DCStorageGen / ACDieselGen）"},
+                    "table_name": {"type": "string", "description": "设备实体表名（如 ACWindGen / ACGenerator / ACLoad / ACBreak / DCGenerator / DCLoad / DCBreak / DCACConverter / DCDCConverter / DCStorageGen）"},
                     "idx": {"type": "integer", "description": "设备索引编号（非负整数）"},
                 },
                 "required": ["table_name", "idx"],
@@ -840,7 +844,7 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
                 "properties": {
                     "table_name": {"type": "string", "description": "设备实体表名（如 ACWindGen）"},
                     "idx": {"type": "integer", "description": "设备索引编号"},
-                    "metric": {"type": "string", "description": "指定量测属性名（如 p / v / soc；留空返回主要测点）"},
+                    "metric": {"type": "string", "description": "指定量测属性名（如 p/q/uab/ubc/uca/ua/ub/uc/ia/ib/ic/u/i/ac_uab/ac_ua/ac_ia/dc_u/dc_i/i_u/i_i/j_u/j_i/soc；留空返回主要测点）"},
                     "hours": {"type": "number", "description": "回溯小时数（默认 24）", "default": 24},
                     "date": {"type": "string", "description": "查询指定自然日 YYYY-MM-DD"},
                     "compare": {"type": "string", "enum": ["", "prev_day"], "description": "传 prev_day 叠加昨日同期曲线", "default": ""},
@@ -1753,7 +1757,7 @@ def register_tools(server: McpServer, ctx: ScadaMcpContext) -> None:
                 "properties": {
                     "table_name": {"type": "string", "description": "设备实体表名"},
                     "idx": {"type": "integer", "description": "设备索引编号"},
-                    "metric": {"type": "string", "description": "量测属性名（如 p / v / soc）"},
+                    "metric": {"type": "string", "description": "量测属性名（如 p/q/uab/ua/ia/u/i/ac_uab/ac_ua/ac_ia/dc_u/dc_i/soc）"},
                     "min_value": {"type": ["number", "null"], "description": "新下限值（null 表示清除下限）"},
                     "max_value": {"type": ["number", "null"], "description": "新上限值（null 表示清除上限）"},
                     "reason": {"type": "string", "description": "修改原因说明"},

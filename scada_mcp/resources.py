@@ -109,6 +109,8 @@ def register_resources(server: McpServer, ctx: ScadaMcpContext) -> None:
             f"- 当前工作区：`{ctx.workspace_root}`（场景 `{ctx.scene_name}/{ctx.runtime_name}`）\n"
             f"- 权限策略：`read_only={ctx.read_only}`，`allow_control={ctx.allow_control}`\n"
             "- 核心架构：前置四遥库 `scdfe_c.db` -> 设备量测宽表 `scdfe_d.db`（8980）-> 门户分级历史与监控库 `scada_portal_history.db`（8981）\n"
+            "- 交直流遥测字段约定（对齐 `scdfe_d`）：交流电源/负荷/开关具备三相线电压（`uab/ubc/uca`）、三相相电压（`ua/ub/uc`）与三相电流（`ia/ib/ic`）；"
+            "直流电源/负荷/开关具备直流电压/电流（`u/i`）；交直流变流器（`DCACConverter`）具备交流侧三相线/相电压电流（`ac_uab/ac_ubc/ac_uca/ac_ua/ac_ub/ac_uc/ac_ia/ac_ib/ac_ic`）与直流侧（`dc_u/dc_i`），`DCDCConverter` 具备双端电压电流（`i_u/i_i/j_u/j_i`）。\n"
             "- 数据原则：**零造假原则**——未接入传感器或空白采集时段严格返回 `null` / `—`，不编造估算值。\n"
             "- 安全规范：高危物理控调（`scada_dispatch_device_control`）、改限（`scada_update_device_limits`）与采集器写操作"
             "默认 `confirm=false` 仅做安全预检；真正执行需服务端开启 `--allow-control` 且人工授权后以 `confirm=true` 调用。\n"

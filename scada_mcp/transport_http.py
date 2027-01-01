@@ -24,7 +24,12 @@ from core.network_limits import LISTEN_BACKLOG
 from core.web_http import browser_safe
 from core.web_tls import wrap_http_server_tls
 from scada_mcp.context import ScadaMcpContext
-from scada_mcp.protocol import McpServer
+from scada_mcp.protocol import (
+    DEFAULT_PROTOCOL_VERSION,
+    ERR_HEADER_MISMATCH,
+    ERR_UNSUPPORTED_PROTOCOL_VERSION,
+    McpServer,
+)
 
 LOG = logging.getLogger("scada.mcp.http")
 _MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
@@ -56,9 +61,9 @@ class _McpHttpHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header(
                 "Access-Control-Allow-Headers",
-                "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version",
+                "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name",
             )
-            self.send_header("Access-Control-Expose-Headers", "Mcp-Session-Id")
+            self.send_header("Access-Control-Expose-Headers", "Mcp-Session-Id, MCP-Protocol-Version")
 
     def _send_json(self, status: int, payload: object, extra_headers: dict[str, str] | None = None) -> None:
         data = json.dumps(browser_safe(payload), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -137,12 +142,16 @@ class _McpHttpHandler(BaseHTTPRequestHandler):
                 return
             accept = (self.headers.get("Accept") or "").lower()
             if "text/event-stream" not in accept:
-                return self._send_json(200, {
-                    "protocol": "MCP Streamable HTTP",
-                    "endpoint": "/mcp",
-                    "usage": "请通过 POST /mcp 发送 JSON-RPC 2.0 请求，或带 Accept: text/event-stream 建立 SSE 通道。",
-                    **self.mcp.summary,
-                })
+                return self._send_json(
+                    200,
+                    {
+                        "protocol": "MCP Streamable HTTP",
+                        "endpoint": "/mcp",
+                        "usage": "请通过 POST /mcp 发送 JSON-RPC 2.0 请求（支持 2026-07-28 无状态单次调用与 server/discover），或带 Accept: text/event-stream 建立 SSE 通道。",
+                        **self.mcp.summary,
+                    },
+                    {"MCP-Protocol-Version": DEFAULT_PROTOCOL_VERSION},
+                )
             # 建立轻量 SSE 保活流
             self.close_connection = True
             self.send_response(200)
@@ -206,10 +215,16 @@ class _McpHttpHandler(BaseHTTPRequestHandler):
             extra_headers["Mcp-Session-Id"] = new_sid
         elif req_sid:
             if not self.server.touch_session(req_sid):
-                return self._send_json(404, {"error": "Mcp-Session-Id 已过期或不存在，请重新 initialize"})
+                return self._send_json(
+                    404,
+                    {"error": "Mcp-Session-Id 已过期或不存在，请重新 initialize"},
+                    {"MCP-Protocol-Version": DEFAULT_PROTOCOL_VERSION},
+                )
             extra_headers["Mcp-Session-Id"] = req_sid
 
-        response = self.mcp.handle_payload(payload)
+        proto_header = (self.headers.get("MCP-Protocol-Version") or "").strip() or None
+        response, effective_ver = self.mcp.handle_payload_ex(payload, protocol_version_header=proto_header)
+        extra_headers["MCP-Protocol-Version"] = effective_ver
         if response is None:
             # 通知类消息遵循 Streamable HTTP 规范返回 202 Accepted
             self.send_response(202)
@@ -220,11 +235,16 @@ class _McpHttpHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        http_status = 200
+        if isinstance(response, dict) and isinstance(response.get("error"), dict):
+            if response["error"].get("code") in (ERR_HEADER_MISMATCH, ERR_UNSUPPORTED_PROTOCOL_VERSION):
+                http_status = 400
+
         accept = (self.headers.get("Accept") or "application/json").lower()
         wants_sse_only = ("text/event-stream" in accept) and ("application/json" not in accept) and ("*/*" not in accept)
-        if wants_sse_only:
+        if wants_sse_only and http_status == 200:
             return self._send_sse_single(response, extra_headers)
-        return self._send_json(200, response, extra_headers)
+        return self._send_json(http_status, response, extra_headers)
 
 
 class McpHttpServer(ThreadingHTTPServer):
